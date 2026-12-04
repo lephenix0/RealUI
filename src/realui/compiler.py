@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Iterable
 from typing import Any
 
 from realui.design import (
@@ -13,9 +12,8 @@ from realui.design import (
     render_icon_svg,
     resolve_theme_meta,
 )
-from realui.parser import Document, Node, RealUISyntaxError
-
-INTERP_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_.]*)\}")
+from realui.ir import UINode, UIScreenIR, evaluate_screen
+from realui.parser import Document, RealUISyntaxError
 
 TAG_MAP: dict[str, tuple[str, str]] = {
     "screen": ("section", "rui-screen"),
@@ -120,59 +118,6 @@ def _esc(value: object) -> str:
     return html.escape(str(value), quote=True)
 
 
-def _resolve_path(path: str, ctx: dict[str, Any]) -> Any:
-    """Résout un chemin de données (ex: 'task.title') sur des dicts ou objets Python."""
-    current: Any = ctx
-    for part in path.split("."):
-        if current is None:
-            return None
-        if isinstance(current, dict):
-            current = current.get(part)
-        elif hasattr(current, part):
-            current = getattr(current, part)
-        else:
-            return None
-    return current
-
-
-def _interpolate(text: str, ctx: dict[str, Any]) -> str:
-    """Remplace les expressions {variable} par leurs valeurs issues du contexte."""
-    if "{" not in text:
-        return text
-
-    def _replace(match: re.Match[str]) -> str:
-        val = _resolve_path(match.group(1), ctx)
-        return "" if val is None else str(val)
-
-    return INTERP_RE.sub(_replace, text)
-
-
-def _eval_condition(condition: str, ctx: dict[str, Any]) -> bool:
-    """Évalue une condition @if : `var`, `not var`, `empty(var)` ou `not empty(var)`."""
-    expr = condition.strip()
-    negated = False
-    if expr.startswith("not "):
-        negated = True
-        expr = expr[4:].strip()
-
-    if expr.startswith("empty(") and expr.endswith(")"):
-        val = _resolve_path(expr[6:-1].strip(), ctx)
-        result = not bool(val)
-    else:
-        val = _resolve_path(expr, ctx)
-        result = bool(val)
-
-    return not result if negated else result
-
-
-def _resolve_props(props: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
-    """Résout les interpolations {var} dans les attributs textuels d'un nœud."""
-    return {
-        key: (_interpolate(val, ctx) if isinstance(val, str) else val)
-        for key, val in props.items()
-    }
-
-
 def _build_classes_and_inline_style(
     base_cls: str, tag: str, props: dict[str, Any]
 ) -> tuple[str, str]:
@@ -224,61 +169,33 @@ def _build_classes_and_inline_style(
     return " ".join(classes), ";".join(inline)
 
 
-def _render_node(
-    node: Node,
-    ctx: dict[str, Any],
-    *,
-    preset: str = "real",
-    selected_value: str | None = None,
-) -> str:
-    """Compile récursivement un nœud AST (ou une directive @for/@if) en HTML sécurisé."""
-    if node.tag == "@for":
-        var_name = str(node.props["var"])
-        items = _resolve_path(str(node.props["iterable"]), ctx)
-        if not isinstance(items, Iterable) or isinstance(items, (str, bytes, dict)):
-            return ""
-        chunks: list[str] = []
-        for idx, item in enumerate(items):
-            loop_ctx = {**ctx, var_name: item, f"{var_name}_index": idx}
-            for child in node.children:
-                chunks.append(
-                    _render_node(child, loop_ctx, preset=preset, selected_value=selected_value)
-                )
-        return "".join(chunks)
+def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
+    """Adaptateur Web : traduit un UINode abstrait déjà évalué en balise HTML sécurisée."""
+    props = node.props
+    text = node.text
 
-    if node.tag == "@if":
-        if not _eval_condition(str(node.props["condition"]), ctx):
-            return ""
-        return "".join(
-            _render_node(child, ctx, preset=preset, selected_value=selected_value)
-            for child in node.children
-        )
-
-    props = _resolve_props(node.props, ctx)
-    resolved_text = _interpolate(node.text, ctx) if node.text is not None else None
-
-    if node.tag == "icon":
+    if node.type == "icon":
         return render_icon_svg(
-            name=resolved_text or "",
+            name=text or "",
             size=int(props.get("size", 20)),
             preset=preset,
         )
 
     attrs: list[str] = []
-    if "id" in props and node.tag != "checkbox":
-        attrs.append(f'id="{_esc(props["id"])}"')
+    if node.id is not None and node.type != "checkbox":
+        attrs.append(f'id="{_esc(node.id)}"')
 
-    if node.tag == "label":
-        cls, inline = _build_classes_and_inline_style("rui-label", node.tag, props)
+    if node.type == "label":
+        cls, inline = _build_classes_and_inline_style("rui-label", node.type, props)
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
         if "for" in props:
             attrs.append(f'for="{_esc(props["for"])}"')
-        return f"<label {' '.join(attrs)}>{_esc(resolved_text or '')}</label>"
+        return f"<label {' '.join(attrs)}>{_esc(text or '')}</label>"
 
-    if node.tag == "input":
-        cls, inline = _build_classes_and_inline_style("rui-input", node.tag, props)
+    if node.type == "input":
+        cls, inline = _build_classes_and_inline_style("rui-input", node.type, props)
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
@@ -289,8 +206,8 @@ def _render_node(
             attrs.append(f'value="{_esc(props["value"])}"')
         return f"<input {' '.join(attrs)} />"
 
-    if node.tag == "textarea":
-        cls, inline = _build_classes_and_inline_style("rui-textarea", node.tag, props)
+    if node.type == "textarea":
+        cls, inline = _build_classes_and_inline_style("rui-textarea", node.type, props)
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
@@ -300,48 +217,42 @@ def _render_node(
             attrs.append(f'rows="{int(props["rows"])}"')
         return f"<textarea {' '.join(attrs)}>{_esc(props.get('value', ''))}</textarea>"
 
-    if node.tag == "select":
-        cls, inline = _build_classes_and_inline_style("rui-select", node.tag, props)
+    if node.type == "select":
+        cls, inline = _build_classes_and_inline_style("rui-select", node.type, props)
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
-        default_val = str(props["value"]) if "value" in props else None
         options_html = "".join(
-            _render_node(child, ctx, preset=preset, selected_value=default_val)
-            for child in node.children
+            render_ir_node_html(child, preset=preset) for child in node.children
         )
         return f"<select {' '.join(attrs)}>{options_html}</select>"
 
-    if node.tag == "option":
-        label = resolved_text or ""
-        opt_value = str(props.get("value", label))
-        is_selected = bool(props.get("selected", False)) or (
-            selected_value is not None and opt_value == selected_value
-        )
-        sel_attr = " selected" if is_selected else ""
-        return f'<option value="{_esc(opt_value)}"{sel_attr}>{_esc(label)}</option>'
+    if node.type == "option":
+        opt_value = str(props.get("value", text or ""))
+        sel_attr = " selected" if props.get("selected") is True else ""
+        return f'<option value="{_esc(opt_value)}"{sel_attr}>{_esc(text or "")}</option>'
 
-    if node.tag == "checkbox":
-        cls, inline = _build_classes_and_inline_style("rui-checkbox", node.tag, props)
+    if node.type == "checkbox":
+        cls, inline = _build_classes_and_inline_style("rui-checkbox", node.type, props)
         wrapper_attrs = [f'class="{cls}"']
         if inline:
             wrapper_attrs.append(f'style="{inline}"')
 
         input_attrs = ['type="checkbox"']
-        if "id" in props:
-            input_attrs.append(f'id="{_esc(props["id"])}"')
+        if node.id is not None:
+            input_attrs.append(f'id="{_esc(node.id)}"')
         if props.get("checked") is True:
             input_attrs.append("checked")
 
         return (
             f"<label {' '.join(wrapper_attrs)}>"
             f"<input {' '.join(input_attrs)} />"
-            f"<span>{_esc(resolved_text or '')}</span>"
+            f"<span>{_esc(text or '')}</span>"
             f"</label>"
         )
 
-    if node.tag == "button":
-        cls, inline = _build_classes_and_inline_style("rui-btn", node.tag, props)
+    if node.type == "button":
+        cls, inline = _build_classes_and_inline_style("rui-btn", node.type, props)
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
@@ -352,23 +263,38 @@ def _render_node(
             attrs.append(f'data-arg="{_esc(props["arg"])}"')
         if "navigate" in props:
             attrs.append(f'data-navigate="{_esc(props["navigate"])}"')
-        return f"<button {' '.join(attrs)}>{_esc(resolved_text or '')}</button>"
+        return f"<button {' '.join(attrs)}>{_esc(text or '')}</button>"
 
-    html_tag, base_cls = TAG_MAP.get(node.tag, ("div", f"rui-{_esc(node.tag)}"))
-    cls, inline = _build_classes_and_inline_style(base_cls, node.tag, props)
+    html_tag, base_cls = TAG_MAP.get(node.type, ("div", f"rui-{_esc(node.type)}"))
+    cls, inline = _build_classes_and_inline_style(base_cls, node.type, props)
     attrs.append(f'class="{cls}"')
     if inline:
         attrs.append(f'style="{inline}"')
-    if node.tag == "screen" and "name" in props:
+    if node.type == "screen" and "name" in props:
         attrs.append(f'data-screen="{_esc(props["name"])}"')
 
     content_parts: list[str] = []
-    if resolved_text is not None:
-        content_parts.append(_esc(resolved_text))
+    if text is not None:
+        content_parts.append(_esc(text))
     for child in node.children:
-        content_parts.append(_render_node(child, ctx, preset=preset))
+        content_parts.append(render_ir_node_html(child, preset=preset))
 
     return f"<{html_tag} {' '.join(attrs)}>{''.join(content_parts)}</{html_tag}>"
+
+
+def render_screen_html(screen_ir: UIScreenIR) -> tuple[str, str]:
+    """Rend un UIScreenIR abstrait en fragment (HTML, CSS) pour le navigateur."""
+    if screen_ir.root is None:
+        body_html = (
+            '<main class="rui-body" style="padding:2rem">'
+            "<p>Aucun écran défini dans le fichier .realui.</p></main>"
+        )
+    else:
+        preset = str(screen_ir.theme.get("preset", "real"))
+        body_html = render_ir_node_html(screen_ir.root, preset=preset)
+
+    stylesheet = build_stylesheet(screen_ir.theme, screen_ir.styles) + "\n" + RUNTIME_CSS
+    return body_html, stylesheet
 
 
 def compile_screen_fragment(
@@ -376,23 +302,9 @@ def compile_screen_fragment(
     screen_name: str | None = None,
     context: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
-    """Compile l'écran actif et la feuille de styles selon le preset actif."""
-    ctx = context or {}
-    meta = resolve_theme_meta(doc.theme)
-    if not doc.screens:
-        body_html = (
-            '<main class="rui-body" style="padding:2rem">'
-            "<p>Aucun écran défini dans le fichier .realui.</p></main>"
-        )
-    else:
-        target = screen_name or next(iter(doc.screens))
-        screen = doc.screens.get(target)
-        if screen is None:
-            raise ValueError(f"Écran introuvable : {target!r}")
-        body_html = _render_node(screen, ctx, preset=meta["preset"])
-
-    stylesheet = build_stylesheet(doc.theme, doc.styles) + "\n" + RUNTIME_CSS
-    return body_html, stylesheet
+    """Évalue l'AST vers l'IR universel puis le rend en fragment HTML/CSS."""
+    screen_ir = evaluate_screen(doc, screen_name=screen_name, context=context)
+    return render_screen_html(screen_ir)
 
 
 def compile_document(
@@ -429,7 +341,6 @@ def compile_document(
         else ""
     )
 
-    # Restaure immédiatement la préférence clair/sombre mémorisée (zéro flash blanc au chargement)
     theme_init_script = (
         "<script>"
         "try{var t=localStorage.getItem('rui-theme');"

@@ -91,7 +91,7 @@ async def push_ui_update(
     try:
         doc = parse_file(target, strict=True)
         default_screen = next(iter(doc.screens), None)
-        theme_meta = resolve_theme_meta(doc.theme, doc.theme)
+        theme_meta = resolve_theme_meta(doc.theme)
         elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
 
         for session in sessions.all_sessions():

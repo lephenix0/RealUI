@@ -1,7 +1,7 @@
 // Thème global Real UI (100 % local : Material 3 + Inter + Cascadia Mono)
 theme {
   preset: "material"
-  primary: "#10da75"
+  primary: "#112796"
   surface: "#FFFFFF"
   font: "inter"
   font_mono: "cascadia"
@@ -30,10 +30,6 @@ screen home {
     row {
       icon "home" size=22
       title "Real UI — Gestionnaire de tâches" size="xl" weight="bold"
-    }
-    row {
-      badge "{total_label}" variant="primary"
-      button "Nouvelle tâche" navigate="create" variant="primary"
     }
     row {
       badge "{total_label}" variant="primary"

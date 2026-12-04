@@ -1,0 +1,285 @@
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Any
+
+from realui.design import resolve_theme_meta
+from realui.parser import Document, Node
+
+# Version du contrat JSON IR (partagée entre Web, Desktop, Flutter/Dart et Swift/SwiftUI)
+IR_SCHEMA_VERSION = "1.0"
+
+# Expression régulière pour les interpolations {variable} ou {item.champ}
+INTERP_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_.]*)\}")
+
+# Clés de mise en forme extraites dans le dictionnaire `style` résolu de chaque nœud
+STYLE_PROP_KEYS: set[str] = {
+    "padding",
+    "gap",
+    "shadow",
+    "rounded",
+    "layout",
+    "align",
+    "size",
+    "weight",
+    "tone",
+    "variant",
+    "mono",
+}
+
+
+@dataclass(frozen=True)
+class UINode:
+    """
+    Nœud d'interface abstrait et agnostique de la plateforme.
+    Peut être rendu en HTML/CSS, en Widgets Flutter/Dart ou en Views SwiftUI.
+    """
+
+    type: str
+    id: str | None = None
+    text: str | None = None
+    props: dict[str, Any] = field(default_factory=dict)
+    style: dict[str, Any] = field(default_factory=dict)
+    children: list[UINode] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Sérialise le nœud dans un format JSON strict (compatible Swift Codable & Dart)."""
+        return {
+            "type": self.type,
+            "id": self.id,
+            "text": self.text,
+            "props": self.props,
+            "style": self.style,
+            "children": [child.to_dict() for child in self.children],
+        }
+
+
+@dataclass(frozen=True)
+class UIScreenIR:
+    """Représentation intermédiaire (IR) complète d'un écran évalué prêt au rendu."""
+
+    screen: str
+    theme: dict[str, Any]
+    styles: dict[str, dict[str, Any]]
+    root: UINode | None
+    schema_version: str = IR_SCHEMA_VERSION
+
+    def to_dict(self) -> dict[str, Any]:
+        """Sérialise l'écran entier en JSON universel pour tout client natif ou Web."""
+        return {
+            "schema_version": self.schema_version,
+            "screen": self.screen,
+            "theme": self.theme,
+            "styles": self.styles,
+            "root": self.root.to_dict() if self.root is not None else None,
+        }
+
+
+def resolve_path(path: str, ctx: dict[str, Any]) -> Any:
+    """Résout un chemin de données (ex: 'task.title') sur des dicts ou objets Python."""
+    current: Any = ctx
+    for part in path.split("."):
+        if current is None:
+            return None
+        if isinstance(current, dict):
+            current = current.get(part)
+        elif hasattr(current, part):
+            current = getattr(current, part)
+        else:
+            return None
+    return current
+
+
+def interpolate(text: str, ctx: dict[str, Any]) -> str:
+    """Remplace les expressions {variable} par leurs valeurs issues du contexte."""
+    if "{" not in text:
+        return text
+
+    def _replace(match: re.Match[str]) -> str:
+        val = resolve_path(match.group(1), ctx)
+        return "" if val is None else str(val)
+
+    return INTERP_RE.sub(_replace, text)
+
+
+def eval_condition(condition: str, ctx: dict[str, Any]) -> bool:
+    """Évalue une condition @if : `var`, `not var`, `empty(var)` ou `not empty(var)`."""
+    expr = condition.strip()
+    negated = False
+    if expr.startswith("not "):
+        negated = True
+        expr = expr[4:].strip()
+
+    if expr.startswith("empty(") and expr.endswith(")"):
+        val = resolve_path(expr[6:-1].strip(), ctx)
+        result = not bool(val)
+    else:
+        val = resolve_path(expr, ctx)
+        result = bool(val)
+
+    return not result if negated else result
+
+
+def _resolve_node_style(
+    props: dict[str, Any], doc_styles: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
+    """
+    Fusionne les blocs `style` référencés via `apply` avec les tokens locaux du nœud.
+    Permet aux futurs renderers natifs (SwiftUI, Flutter) de styler sans parser de CSS.
+    """
+    merged: dict[str, Any] = {}
+    apply_names = str(props.get("apply", "")).split()
+    for style_name in apply_names:
+        rules = doc_styles.get(style_name)
+        if rules:
+            merged.update(rules)
+
+    for key in STYLE_PROP_KEYS:
+        if key in props:
+            merged[key] = props[key]
+
+    return merged
+
+
+def _evaluate_nodes(
+    nodes: list[Node],
+    ctx: dict[str, Any],
+    doc_styles: dict[str, dict[str, Any]],
+    *,
+    selected_value: str | None = None,
+) -> list[UINode]:
+    """Évalue une liste de nœuds AST en dépliant les directives @for et @if."""
+    result: list[UINode] = []
+
+    for node in nodes:
+        if node.tag == "@for":
+            var_name = str(node.props["var"])
+            items = resolve_path(str(node.props["iterable"]), ctx)
+            if not isinstance(items, Iterable) or isinstance(items, (str, bytes, dict)):
+                continue
+            for idx, item in enumerate(items):
+                loop_ctx = {**ctx, var_name: item, f"{var_name}_index": idx}
+                result.extend(
+                    _evaluate_nodes(
+                        node.children,
+                        loop_ctx,
+                        doc_styles,
+                        selected_value=selected_value,
+                    )
+                )
+            continue
+
+        if node.tag == "@if":
+            if eval_condition(str(node.props["condition"]), ctx):
+                result.extend(
+                    _evaluate_nodes(
+                        node.children,
+                        ctx,
+                        doc_styles,
+                        selected_value=selected_value,
+                    )
+                )
+            continue
+
+        result.append(
+            _evaluate_single_node(
+                node, ctx, doc_styles, selected_value=selected_value
+            )
+        )
+
+    return result
+
+
+def _evaluate_single_node(
+    node: Node,
+    ctx: dict[str, Any],
+    doc_styles: dict[str, dict[str, Any]],
+    *,
+    selected_value: str | None = None,
+) -> UINode:
+    """Évalue un composant concret et ses enfants en un UINode abstrait."""
+    props: dict[str, Any] = {
+        key: (interpolate(val, ctx) if isinstance(val, str) else val)
+        for key, val in node.props.items()
+    }
+    resolved_text = interpolate(node.text, ctx) if node.text is not None else None
+    node_id = str(props["id"]) if "id" in props else None
+
+    # Normalise les valeurs par défaut pour garantir un IR cohérent sur toutes les plateformes
+    if node.tag == "icon":
+        props["size"] = int(props.get("size", 20))
+    elif node.tag == "input":
+        props.setdefault("type", "text")
+    elif node.tag == "button":
+        props.setdefault("variant", "secondary")
+    elif node.tag == "option":
+        label = resolved_text or ""
+        opt_value = str(props.get("value", label))
+        props["value"] = opt_value
+        props["selected"] = bool(props.get("selected", False)) or (
+            selected_value is not None and opt_value == selected_value
+        )
+
+    child_selected = (
+        str(props["value"]) if node.tag == "select" and "value" in props else None
+    )
+    children = _evaluate_nodes(
+        node.children,
+        ctx,
+        doc_styles,
+        selected_value=child_selected,
+    )
+    resolved_style = _resolve_node_style(props, doc_styles)
+
+    return UINode(
+        type=node.tag,
+        id=node_id,
+        text=resolved_text,
+        props=props,
+        style=resolved_style,
+        children=children,
+    )
+
+
+def evaluate_screen(
+    doc: Document,
+    screen_name: str | None = None,
+    context: dict[str, Any] | None = None,
+) -> UIScreenIR:
+    """
+    Point d'entrée universel du cœur Real UI :
+    transforme un Document .realui + un contexte de données en UIScreenIR pur (zéro HTML).
+    """
+    ctx = context or {}
+    meta = resolve_theme_meta(doc.theme)
+    resolved_theme: dict[str, Any] = {
+        "primary": str(doc.theme.get("primary", "#2563EB")),
+        "surface": str(doc.theme.get("surface", "#FFFFFF")),
+        "radius": str(doc.theme.get("radius", "md")),
+        "font": str(doc.theme.get("font", "roboto" if meta["preset"] == "material" else "system")),
+        "font_mono": str(doc.theme.get("font_mono", "cascadia")),
+        **meta,
+    }
+
+    if not doc.screens:
+        return UIScreenIR(
+            screen="",
+            theme=resolved_theme,
+            styles=dict(doc.styles),
+            root=None,
+        )
+
+    target = screen_name or next(iter(doc.screens))
+    screen_node = doc.screens.get(target)
+    if screen_node is None:
+        raise ValueError(f"Écran introuvable : {target!r}")
+
+    root_ui = _evaluate_single_node(screen_node, ctx, doc.styles)
+    return UIScreenIR(
+        screen=target,
+        theme=resolved_theme,
+        styles=dict(doc.styles),
+        root=root_ui,
+    )
