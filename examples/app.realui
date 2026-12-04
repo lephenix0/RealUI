@@ -1,4 +1,4 @@
-// Configuration globale du thème Real UI
+// Thème global Real UI
 theme {
   primary: "#2563EB"
   surface: "#FFFFFF"
@@ -6,7 +6,6 @@ theme {
   mode: "auto"
 }
 
-/* Bloc de style réutilisable (équivalent @apply) */
 style panel {
   padding: "lg"
   background: "surface"
@@ -15,37 +14,85 @@ style panel {
   rounded: "lg"
 }
 
+style task_item {
+  padding: "md"
+  border: true
+  rounded: "md"
+}
+
+// Écran 1 : Gestionnaire de tâches dynamique (@for + @if + multi-utilisateurs)
 screen home {
   header padding="md" shadow="sm" align="between" {
-    title "Tableau de bord Real UI" size="xl" weight="bold"
-    icon "user" size=24
+    row {
+      icon "home" size=22
+      title "Real UI — Gestionnaire de tâches" size="xl" weight="bold"
+    }
+    row {
+      badge "{total_label}" variant="primary"
+      button "Nouvelle tâche" navigate="create" variant="primary"
+    }
   }
 
   body layout="column" gap=4 padding="lg" {
-    // Carte 1 : état strictement isolé par utilisateur (session)
-    card apply="panel" {
-      text "Bienvenue dans Real UI" id="welcome_text" size="lg" weight="medium"
-      text "Chaque onglet garde son propre message isolé." tone="muted" size="sm"
-      input id="user_name" placeholder="Votre nom..."
-      row align="start" {
-        button "Valider" action="handle_valider" variant="primary"
-        button "Effacer" action="handle_effacer" variant="secondary"
-        button "Afficher/Masquer l'aide" action="toggle_help" variant="secondary"
-      }
-      text "Astuce : modifie ce fichier et fais Ctrl+S pour voir le Hot Reload sans F5 !" id="help_box" tone="primary" size="sm" hidden=true
-    }
-
-    // Carte 2 : compteur partagé en temps réel entre tous les onglets (broadcast)
     card apply="panel" {
       row align="between" {
-        column {
-          title "Compteur temps réel partagé" size="md" weight="bold"
-          text "Ouvre deux onglets côte à côte pour tester le multi-utilisateurs." tone="muted" size="sm"
+        title "Tâches de l'équipe" size="lg" weight="bold"
+        @if not empty(tasks) {
+          button "Tout effacer" action="clear_tasks" variant="danger"
         }
-        badge "0 clic" id="shared_counter"
       }
+
+      @if empty(tasks) {
+        text "Aucune tâche pour le moment. Cliquez sur « Nouvelle tâche » pour commencer." tone="muted" size="sm"
+      }
+
+      @for task in tasks {
+        row apply="task_item" align="between" {
+          column {
+            row {
+              text "{task.title}" weight="bold"
+              badge "{task.status_label}" variant="{task.level}"
+            }
+            text "{task.description}" tone="muted" size="sm"
+          }
+          row {
+            button "{task.toggle_label}" action="toggle_task" arg="{task.id}" variant="secondary"
+            button "Supprimer" action="delete_task" arg="{task.id}" variant="danger"
+          }
+        }
+      }
+    }
+  }
+}
+
+// Écran 2 : Formulaire de création
+screen create {
+  header padding="md" shadow="sm" align="between" {
+    row {
+      icon "plus" size=22
+      title "Nouvelle tâche" size="xl" weight="bold"
+    }
+    button "Retour à la liste" navigate="home" variant="secondary"
+  }
+
+  body layout="column" gap=4 padding="lg" {
+    card apply="panel" {
+      label "Titre de la tâche" for="task_title"
+      input id="task_title" placeholder="Ex: Finaliser la Phase 3 de Real UI"
+
+      label "Priorité" for="task_priority"
+      select id="task_priority" value="normal" {
+        option "Normale" value="normal"
+        option "Haute" value="high"
+        option "Basse" value="low"
+      }
+
+      label "Description" for="task_desc"
+      textarea id="task_desc" rows=3 placeholder="Détails ou étapes à suivre..."
+
       row align="start" {
-        button "+1 pour tout le monde" action="increment_shared" variant="primary"
+        button "Ajouter la tâche" action="add_task" variant="primary"
+        button "Annuler" navigate="home" variant="secondary"
       }
     }
   }

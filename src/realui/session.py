@@ -2,28 +2,61 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from starlette.websockets import WebSocket
+
+NavigateCallback = Callable[[str, bool], Awaitable[None]]
+RenderCallback = Callable[[], Awaitable[None]]
 
 
 class Session:
     """
     Représente une connexion utilisateur isolée (un onglet navigateur).
-    Toutes les méthodes manipulent uniquement le DOM de cet utilisateur.
+    Gère son écran actif, son état privé, ses formulaires, sa navigation et son re-rendu.
     """
 
-    def __init__(self, websocket: WebSocket) -> None:
+    def __init__(
+        self,
+        websocket: WebSocket,
+        *,
+        initial_screen: str | None = None,
+        navigate_callback: NavigateCallback | None = None,
+        render_callback: RenderCallback | None = None,
+    ) -> None:
         self.id: str = uuid.uuid4().hex[:12]
         self._ws: WebSocket = websocket
-        # Dictionnaire de stockage libre par utilisateur (ex: session.state["user"])
+        self.current_screen: str | None = initial_screen
+        self._navigate_cb: NavigateCallback | None = navigate_callback
+        self._render_cb: RenderCallback | None = render_callback
+        # Argument transmis par le bouton cliqué (ex: arg="{task.id}")
+        self.arg: str = ""
+        # Stockage libre par utilisateur (fusionné avec ui.state lors du rendu)
         self.state: dict[str, Any] = {}
-        # Requêtes en attente de réponse du navigateur (ex: get_value)
+        # Requêtes asynchrones en attente de réponse du client (ex: get_value)
         self._pending: dict[str, asyncio.Future[Any]] = {}
 
     async def send_json(self, payload: dict[str, Any]) -> None:
-        """Envoie un message conforme au protocole JSON Real UI vers ce client."""
+        """Envoie un message conforme au protocole JSON Real UI vers cet utilisateur."""
         await self._ws.send_json(payload)
+
+    async def render(self) -> None:
+        """Recompile et rafraîchit l'écran actif de cet utilisateur avec ses données à jour."""
+        if self._render_cb is None:
+            raise RuntimeError("Rendu dynamique non initialisé pour cette session.")
+        await self._render_cb()
+
+    async def set(self, **kwargs: Any) -> None:
+        """Met à jour une ou plusieurs variables de session.state puis rafraîchit l'écran."""
+        self.state.update(kwargs)
+        await self.render()
+
+    async def navigate(self, screen_name: str) -> None:
+        """Bascule cet utilisateur vers un autre écran et synchronise l'URL du navigateur."""
+        if self._navigate_cb is None:
+            raise RuntimeError("Navigation non initialisée pour cette session.")
+        await self._navigate_cb(screen_name, True)
 
     async def update(
         self,
@@ -31,8 +64,9 @@ class Session:
         *,
         text: str | None = None,
         value: str | None = None,
+        checked: bool | None = None,
     ) -> None:
-        """Met à jour le texte ou la valeur d'un composant ciblé par son id."""
+        """Met à jour le texte, la valeur ou l'état coché d'un composant ciblé par son id."""
         if text is not None:
             await self.send_json(
                 {
@@ -49,6 +83,15 @@ class Session:
                     "target": target_id,
                     "op": "set_value",
                     "value": str(value),
+                }
+            )
+        if checked is not None:
+            await self.send_json(
+                {
+                    "type": "patch",
+                    "target": target_id,
+                    "op": "set_checked",
+                    "value": bool(checked),
                 }
             )
 
@@ -70,11 +113,8 @@ class Session:
             }
         )
 
-    async def get_value(self, target_id: str, timeout: float = 3.0) -> str:
-        """
-        Demande au navigateur la valeur actuelle d'un champ (input, select, textarea)
-        et attend la réponse de manière asynchrone sans bloquer les autres utilisateurs.
-        """
+    async def get_value(self, target_id: str, timeout: float = 3.0) -> Any:
+        """Lit la valeur d'un champ (bool pour checkbox, str pour input/select/textarea)."""
         request_id = uuid.uuid4().hex
         loop = asyncio.get_running_loop()
         future: asyncio.Future[Any] = loop.create_future()
@@ -90,9 +130,16 @@ class Session:
 
         try:
             result = await asyncio.wait_for(future, timeout=timeout)
+            if isinstance(result, bool):
+                return result
             return "" if result is None else str(result)
         finally:
             self._pending.pop(request_id, None)
+
+    async def get_values(self, *target_ids: str) -> dict[str, Any]:
+        """Lit plusieurs champs de formulaire en parallèle et retourne un dict {id: valeur}."""
+        results = await asyncio.gather(*(self.get_value(tid) for tid in target_ids))
+        return dict(zip(target_ids, results, strict=True))
 
     def resolve_request(self, request_id: str, value: Any) -> None:
         """Complète une requête en attente lorsqu'une réponse arrive du client."""
@@ -118,6 +165,10 @@ class SessionManager:
     def count(self) -> int:
         """Retourne le nombre d'utilisateurs actuellement connectés."""
         return len(self._sessions)
+
+    def all_sessions(self) -> list[Session]:
+        """Retourne un instantané de toutes les sessions actuellement connectées."""
+        return list(self._sessions.values())
 
     def add(self, session: Session) -> None:
         """Enregistre une nouvelle session connectée."""

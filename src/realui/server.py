@@ -14,14 +14,13 @@ from starlette.responses import HTMLResponse, Response
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
-from realui.compiler import compile_document
-from realui.logger import log_error, log_warn, log_info
+from realui.compiler import compile_document, compile_screen_fragment
 from realui.formatter import format_file
-from realui.parser import RealUISyntaxError, parse_file
-from realui.reloader import watch_ui_file, push_ui_update
+from realui.logger import log_error, log_info, log_warn
+from realui.parser import Document, RealUISyntaxError, parse_file
+from realui.reloader import push_ui_update, watch_ui_file
 from realui.session import Session, SessionManager
 
-# Chemin vers le runtime client JavaScript embarqué dans le package
 STATIC_DIR = Path(__file__).parent / "static"
 CLIENT_JS_PATH = STATIC_DIR / "realui.js"
 
@@ -32,6 +31,7 @@ def create_asgi_app(
     ui_file: Path,
     actions: dict[str, ActionHandler],
     sessions: SessionManager,
+    shared_state: dict[str, Any] | None = None,
     title: str = "Real UI",
     dev_mode: bool = True,
 ) -> Starlette:
@@ -39,15 +39,31 @@ def create_asgi_app(
     Construit l'application ASGI Starlette prête pour le mode autonome
     ou le montage dans un backend existant (FastAPI, Starlette, Django ASGI).
     """
-    cached_html: str | None = None
+    cached_doc: Document | None = None
     client_js_source = CLIENT_JS_PATH.read_text(encoding="utf-8")
+    state_store = shared_state if shared_state is not None else {}
+
+    def _load_doc() -> Document:
+        """Charge l'AST (rechargé à chaque requête en dev, mis en cache en production)."""
+        nonlocal cached_doc
+        if dev_mode or cached_doc is None:
+            cached_doc = parse_file(ui_file)
+        return cached_doc
+
+    def _build_context(session: Session | None = None) -> dict[str, Any]:
+        """Fusionne l'état global (ui.state) avec l'état privé de la session."""
+        if session is None:
+            return dict(state_store)
+        return {**state_store, **session.state}
 
     @asynccontextmanager
     async def lifespan(_app: Starlette):
         """Démarre la surveillance .realui en mode dev et l'arrête proprement à la fermeture."""
         watcher_task: asyncio.Task[None] | None = None
         if dev_mode:
-            watcher_task = asyncio.create_task(watch_ui_file(ui_file, sessions))
+            watcher_task = asyncio.create_task(
+                watch_ui_file(ui_file, sessions, shared_state=state_store)
+            )
         try:
             yield
         finally:
@@ -59,34 +75,31 @@ def create_asgi_app(
                     pass
 
     async def index(request: Request) -> HTMLResponse:
-        """Sert la page HTML compilée (ou l'overlay d'erreur relié au WebSocket)."""
-        nonlocal cached_html
-        screen = request.query_params.get("screen")
-
-        if dev_mode or cached_html is None or screen is not None:
-            try:
-                doc = parse_file(ui_file)
-                rendered = compile_document(
-                    doc,
-                    screen_name=screen,
-                    page_title=title,
-                    dev_mode=dev_mode,
-                )
-                if not dev_mode and screen is None:
-                    cached_html = rendered
-                return HTMLResponse(rendered)
-            except RealUISyntaxError as err:
-                log_error(f"{ui_file.name}:{err.line}:{err.col} — {err.message}")
-                # On renvoie quand même realui.js pour que la correction disparaisse sans F5
-                error_page = compile_document(
-                    None,
-                    page_title=f"Erreur — {title}",
-                    dev_mode=dev_mode,
-                    initial_error=err,
-                )
-                return HTMLResponse(error_page, status_code=200 if dev_mode else 500)
-
-        return HTMLResponse(cached_html)
+        """Sert la page HTML compilée (SSR initial incluant @for et @if)."""
+        requested_screen = request.query_params.get("screen") or None
+        try:
+            doc = _load_doc()
+            default_screen = next(iter(doc.screens), None)
+            target_screen = (
+                requested_screen if requested_screen in doc.screens else default_screen
+            )
+            rendered = compile_document(
+                doc,
+                screen_name=target_screen,
+                page_title=title,
+                dev_mode=dev_mode,
+                context=_build_context(),
+            )
+            return HTMLResponse(rendered)
+        except RealUISyntaxError as err:
+            log_error(f"{ui_file.name}:{err.line}:{err.col} — {err.message}")
+            error_page = compile_document(
+                None,
+                page_title=f"Erreur — {title}",
+                dev_mode=dev_mode,
+                initial_error=err,
+            )
+            return HTMLResponse(error_page, status_code=200 if dev_mode else 500)
 
     async def serve_client_js(_request: Request) -> Response:
         """Sert le moteur client realui.js depuis les ressources locales embarquées."""
@@ -95,8 +108,71 @@ def create_asgi_app(
             media_type="application/javascript; charset=utf-8",
         )
 
-    async def _execute_action(session: Session, action_name: str) -> None:
-        """Exécute une action déclarée par @ui.action et capture les erreurs Python."""
+    async def _render_session(session: Session) -> None:
+        """Recompile l'écran actif d'une session avec son contexte à jour."""
+        doc = _load_doc()
+        default_screen = next(iter(doc.screens), None)
+        target = (
+            session.current_screen
+            if session.current_screen in doc.screens
+            else default_screen
+        )
+        session.current_screen = target
+        html_fragment, css_text = compile_screen_fragment(
+            doc, screen_name=target, context=_build_context(session)
+        )
+        await session.send_json(
+            {
+                "type": "render",
+                "html": html_fragment,
+                "css": css_text,
+            }
+        )
+
+    async def _navigate_session(
+        session: Session, screen_name: str | None, push_history: bool
+    ) -> None:
+        """Compile l'écran cible avec le contexte de la session et met à jour l'onglet."""
+        try:
+            doc = _load_doc()
+        except RealUISyntaxError as err:
+            log_error(f"{ui_file.name}:{err.line}:{err.col} — {err.message}")
+            if dev_mode:
+                await session.send_json(
+                    {
+                        "type": "hmr_error",
+                        "title": "REAL UI SYNTAX ERROR",
+                        "location": f"{err.filename} — ligne {err.line}, colonne {err.col}",
+                        "message": err.message,
+                    }
+                )
+            return
+
+        default_screen = next(iter(doc.screens), None)
+        target = screen_name or default_screen
+        if not target or target not in doc.screens:
+            log_warn(f"Navigation ignorée : écran introuvable '{screen_name}'")
+            if dev_mode:
+                await session.notify(f"Écran introuvable : {screen_name}", tone="error")
+            return
+
+        html_fragment, css_text = compile_screen_fragment(
+            doc, screen_name=target, context=_build_context(session)
+        )
+        session.current_screen = target
+        await session.send_json(
+            {
+                "type": "navigate",
+                "screen": target,
+                "is_default": target == default_screen,
+                "push_history": push_history,
+                "html": html_fragment,
+                "css": css_text,
+            }
+        )
+
+    async def _execute_action(session: Session, action_name: str, arg: str = "") -> None:
+        """Exécute une action déclarée par @ui.action en injectant l'argument du bouton."""
         handler = actions.get(action_name)
         if handler is None:
             log_warn(f"Action non enregistrée ignorée : '{action_name}'")
@@ -104,6 +180,7 @@ def create_asgi_app(
                 await session.notify(f"Action inconnue : {action_name}", tone="error")
             return
 
+        session.arg = arg
         try:
             result = handler(session)
             if inspect.isawaitable(result):
@@ -126,7 +203,22 @@ def create_asgi_app(
     async def websocket_endpoint(websocket: WebSocket) -> None:
         """Gère le cycle de vie d'une session WebSocket isolée par utilisateur."""
         await websocket.accept()
-        session = Session(websocket)
+        initial_screen = websocket.query_params.get("screen") or None
+
+        session: Session
+
+        async def _nav_cb(screen_name: str, push_history: bool) -> None:
+            await _navigate_session(session, screen_name, push_history)
+
+        async def _render_cb() -> None:
+            await _render_session(session)
+
+        session = Session(
+            websocket,
+            initial_screen=initial_screen,
+            navigate_callback=_nav_cb,
+            render_callback=_render_cb,
+        )
         sessions.add(session)
         running_tasks: set[asyncio.Task[None]] = set()
 
@@ -135,18 +227,27 @@ def create_asgi_app(
                 msg = await websocket.receive_json()
                 msg_type = msg.get("type")
 
-                # Réponse du client suite à un appel session.get_value()
                 if msg_type == "value_response":
                     req_id = msg.get("request_id")
                     if isinstance(req_id, str):
                         session.resolve_request(req_id, msg.get("value"))
 
-                # Événement utilisateur (clic bouton, etc.) exécuté en tâche concurrente
-                # pour ne jamais bloquer la réception des messages value_response
+                elif msg_type == "navigate":
+                    target_screen = msg.get("screen") or None
+                    push_history = bool(msg.get("push_history", True))
+                    task = asyncio.create_task(
+                        _navigate_session(session, target_screen, push_history)
+                    )
+                    running_tasks.add(task)
+                    task.add_done_callback(running_tasks.discard)
+
                 elif msg_type == "event":
                     action_name = msg.get("action")
+                    arg = str(msg.get("arg", ""))
                     if isinstance(action_name, str) and action_name:
-                        task = asyncio.create_task(_execute_action(session, action_name))
+                        task = asyncio.create_task(
+                            _execute_action(session, action_name, arg)
+                        )
                         running_tasks.add(task)
                         task.add_done_callback(running_tasks.discard)
 
@@ -158,8 +259,13 @@ def create_asgi_app(
             sessions.remove(session)
 
     async def trigger_hmr(_request: Request) -> Response:
-        """Force une recompilation instantanée (déclenché par le raccourci clavier 'r')."""
-        await push_ui_update(ui_file, sessions, reason="rechargé manuellement (r)")
+        """Force une recompilation instantanée (déclenché par la touche 'r')."""
+        await push_ui_update(
+            ui_file,
+            sessions,
+            shared_state=state_store,
+            reason="rechargé manuellement (r)",
+        )
         return Response(status_code=204)
 
     async def trigger_fmt(_request: Request) -> Response:
@@ -180,13 +286,12 @@ def create_asgi_app(
         Route("/", index),
         Route("/_realui/realui.js", serve_client_js),
         WebSocketRoute("/_realui/ws", websocket_endpoint),
-        
     ]
     if dev_mode:
         routes.append(Route("/_realui/hmr-trigger", trigger_hmr, methods=["POST"]))
         routes.append(Route("/_realui/fmt-trigger", trigger_fmt, methods=["POST"]))
         routes.append(Route("/_realui/shutdown", trigger_shutdown, methods=["POST"]))
-    
+
     return Starlette(
         debug=dev_mode,
         lifespan=lifespan,

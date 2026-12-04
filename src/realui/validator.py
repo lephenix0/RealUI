@@ -8,6 +8,7 @@ from realui.styles import RADIUS_SCALE, SHADOW_SCALE, SPACING_SCALE
 
 # Pas d'indentation officiel de Real UI (2 espaces par niveau d'imbrication)
 INDENT_STEP = 2
+
 # Indice affiché sur toutes les erreurs de mise en forme
 FORMAT_HINT = "(appuyez sur 'f' ou lancez 'realui fmt')"
 
@@ -21,9 +22,14 @@ COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
     "column": (True, {"layout", "align"}),
     "title": (False, {"size", "weight", "tone"}),
     "text": (False, {"size", "weight", "tone"}),
+    "label": (False, {"for", "size", "weight", "tone"}),
     "badge": (False, {"size", "weight", "tone", "variant"}),
     "input": (False, {"type", "placeholder", "value"}),
-    "button": (False, {"action", "variant"}),
+    "textarea": (False, {"placeholder", "value", "rows"}),
+    "select": (True, {"value"}),
+    "option": (False, {"value", "selected"}),
+    "checkbox": (False, {"checked"}),
+    "button": (False, {"action", "variant", "navigate", "arg"}),
     "icon": (False, {"size"}),
 }
 
@@ -37,14 +43,13 @@ ENUM_VALUES: dict[str, set[str]] = {
     "size": {"sm", "md", "lg", "xl"},
     "weight": {"normal", "medium", "bold"},
     "tone": {"muted", "primary", "danger"},
-    "variant": {"primary", "secondary", "danger"},
+    "variant": {"primary", "secondary", "success", "danger"},
     "type": {"text", "password", "email", "number", "search", "tel", "url"},
     "padding": set(SPACING_SCALE.keys()),
     "shadow": set(SHADOW_SCALE.keys()),
     "rounded": set(RADIUS_SCALE.keys()),
 }
 
-# Clés valides pour les blocs racine `theme {}` et `style {}`
 THEME_KEYS: set[str] = {"primary", "surface", "radius", "mode"}
 THEME_MODES: set[str] = {"light", "dark", "auto"}
 STYLE_KEYS: set[str] = {
@@ -59,18 +64,28 @@ STYLE_KEYS: set[str] = {
     "max-width",
 }
 
-# Icônes SVG disponibles localement
-VALID_ICONS: set[str] = {"user", "home", "bell", "check", "search", "plus"}
+VALID_ICONS: set[str] = {
+    "user",
+    "home",
+    "bell",
+    "check",
+    "search",
+    "plus",
+    "arrow-left",
+    "settings",
+    "trash",
+}
+
+
+def _is_dynamic_expr(value: Any) -> bool:
+    """Retourne True si une chaîne contient une interpolation dynamique {variable}."""
+    return isinstance(value, str) and "{" in value and "}" in value
 
 
 def _extract_code_without_strings_or_comments(
     line: str, in_block_comment: bool
 ) -> tuple[str, bool, bool]:
-    """
-    Extrait uniquement la partie code d'une ligne en ignorant le contenu
-    des chaînes "..." et des commentaires (//, #, /* ... */).
-    Retourne : (code_nettoyé, nouvel_état_commentaire_multiligne, est_ligne_commentaire).
-    """
+    """Extrait la partie code d'une ligne en ignorant chaînes et commentaires."""
     result: list[str] = []
     i = 0
     length = len(line)
@@ -97,17 +112,14 @@ def _extract_code_without_strings_or_comments(
             i += 1
             continue
 
-        # Commentaire sur une ligne : ignore le reste de la ligne
         if ch == "#" or (ch == "/" and nxt == "/"):
             break
 
-        # Début d'un commentaire multi-lignes
         if ch == "/" and nxt == "*":
             in_block_comment = True
             i += 2
             continue
 
-        # Chaîne de caractères : on ignore son contenu pour ne pas fausser les accolades
         if ch == '"':
             in_string = True
             result.append('"')
@@ -136,7 +148,6 @@ def validate_indentation(source: str, filename: str = "<memory>") -> None:
         if not raw_line.strip():
             continue
 
-        # Extrait le préfixe blanc en début de ligne
         leading_len = len(raw_line) - len(raw_line.lstrip(" \t"))
         leading = raw_line[:leading_len]
 
@@ -148,16 +159,13 @@ def validate_indentation(source: str, filename: str = "<memory>") -> None:
                 1,
             )
 
-        # Définit la variable `code` en retirant chaînes et commentaires
         code, in_block_comment, is_comment_only = _extract_code_without_strings_or_comments(
             raw_line, in_block_comment
         )
 
-        # Les lignes contenant uniquement un commentaire restent souples
         if is_comment_only:
             continue
 
-        # Interdit du code après '{' sur la même ligne
         if "{" in code:
             after_brace = code.split("{", 1)[1].strip()
             if after_brace:
@@ -168,7 +176,6 @@ def validate_indentation(source: str, filename: str = "<memory>") -> None:
                     raw_line.find("{") + 1,
                 )
 
-        # Interdit du code collé avant ou après '}' sur la même ligne
         if "}" in code and code != "}":
             raise RealUISyntaxError(
                 f"L'accolade fermante '}}' doit être seule sur sa ligne {FORMAT_HINT}.",
@@ -177,7 +184,6 @@ def validate_indentation(source: str, filename: str = "<memory>") -> None:
                 raw_line.find("}") + 1,
             )
 
-        # Si la ligne ferme un bloc, on décrémente la profondeur avant de contrôler l'alignement
         if code == "}":
             depth = max(0, depth - 1)
 
@@ -191,7 +197,6 @@ def validate_indentation(source: str, filename: str = "<memory>") -> None:
                 1,
             )
 
-        # Si la ligne ouvre un bloc, le contenu suivant devra être indenté d'un niveau
         if code.endswith("{"):
             depth += 1
 
@@ -206,14 +211,32 @@ def _validate_prop_value(
     tag: str, key: str, value: Any, filename: str, line: int, col: int
 ) -> None:
     """Vérifie le type et la valeur autorisée d'un attribut de composant."""
-    if key == "hidden" and not isinstance(value, bool):
+    # Les valeurs contenant une interpolation {var} seront résolues au rendu
+    if _is_dynamic_expr(value):
+        return
+
+    if key in ("hidden", "checked", "selected") and not isinstance(value, bool):
         raise RealUISyntaxError(
-            "L'attribut 'hidden' attend un booléen (true ou false).", filename, line, col
+            f"L'attribut '{key}' attend un booléen (true ou false).",
+            filename,
+            line,
+            col,
         )
 
     if key == "gap" and not isinstance(value, int):
         raise RealUISyntaxError(
-            "L'attribut 'gap' attend un nombre entier (ex: gap=4).", filename, line, col
+            "L'attribut 'gap' attend un nombre entier (ex: gap=4).",
+            filename,
+            line,
+            col,
+        )
+
+    if key == "rows" and (not isinstance(value, int) or value <= 0):
+        raise RealUISyntaxError(
+            "L'attribut 'rows' attend un entier positif (ex: rows=4).",
+            filename,
+            line,
+            col,
         )
 
     if tag == "icon" and key == "size":
@@ -242,21 +265,60 @@ def _validate_node(
     node: Node,
     doc: Document,
     seen_ids: set[str],
+    parent_tag: str | None = None,
     parent_line: int | None = None,
 ) -> None:
-    """Valide récursivement un composant, ses attributs, ses styles et ses enfants."""
+    """Valide récursivement un composant ou une directive (@for, @if) et ses enfants."""
     if parent_line is not None and node.line == parent_line:
         raise RealUISyntaxError(
-            f"Le composant '{node.tag}' doit être placé sur sa propre ligne.",
+            f"L'élément '{node.tag}' doit être placé sur sa propre ligne.",
             doc.filename,
             node.line,
             node.col,
         )
 
+    # Validation dédiée aux directives dynamiques (@for / @if)
+    if node.tag in ("@for", "@if"):
+        last_child_line: int | None = None
+        for child in node.children:
+            if last_child_line is not None and child.line == last_child_line:
+                raise RealUISyntaxError(
+                    f"Un seul composant par ligne est autorisé ('{child.tag}' est collé au précédent).",
+                    doc.filename,
+                    child.line,
+                    child.col,
+                )
+            last_child_line = child.line
+            # On propage parent_tag pour préserver les contraintes (ex: @for dans select)
+            _validate_node(
+                child,
+                doc,
+                seen_ids,
+                parent_tag=parent_tag,
+                parent_line=node.line,
+            )
+        return
+
     if node.tag not in COMPONENT_SPECS:
         hint = _suggest(node.tag, set(COMPONENT_SPECS.keys()))
         raise RealUISyntaxError(
             f"Composant inconnu : '{node.tag}'.{hint}",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
+    if node.tag == "option" and parent_tag != "select":
+        raise RealUISyntaxError(
+            "Le composant 'option' doit être placé directement dans un bloc 'select'.",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
+    if parent_tag == "select" and node.tag != "option":
+        raise RealUISyntaxError(
+            f"Un bloc 'select' ne peut contenir que des 'option' (reçu '{node.tag}').",
             doc.filename,
             node.line,
             node.col,
@@ -271,10 +333,9 @@ def _validate_node(
             node.col,
         )
 
-    # Vérifie que l'icône demandée existe bien dans le sprite embarqué
     if node.tag == "icon":
         icon_name = node.text or ""
-        if icon_name not in VALID_ICONS:
+        if not _is_dynamic_expr(icon_name) and icon_name not in VALID_ICONS:
             hint = _suggest(icon_name, VALID_ICONS)
             choices = ", ".join(sorted(VALID_ICONS))
             raise RealUISyntaxError(
@@ -297,8 +358,7 @@ def _validate_node(
 
         _validate_prop_value(node.tag, key, value, doc.filename, node.line, node.col)
 
-        # Vérifie que chaque style référencé par apply="..." existe dans le fichier
-        if key == "apply":
+        if key == "apply" and not _is_dynamic_expr(value):
             if not isinstance(value, str) or not value.strip():
                 raise RealUISyntaxError(
                     "L'attribut 'apply' doit contenir au moins un nom de style.",
@@ -316,7 +376,16 @@ def _validate_node(
                         node.col,
                     )
 
-        # Garantit l'unicité des identifiants dans un même écran
+        if key == "navigate" and not _is_dynamic_expr(value):
+            if not isinstance(value, str) or value not in doc.screens:
+                hint = _suggest(str(value), set(doc.screens.keys()))
+                raise RealUISyntaxError(
+                    f"Écran introuvable dans navigate : '{value}'.{hint}",
+                    doc.filename,
+                    node.line,
+                    node.col,
+                )
+
         if key == "id":
             if not isinstance(value, str) or not value.strip():
                 raise RealUISyntaxError(
@@ -325,17 +394,17 @@ def _validate_node(
                     node.line,
                     node.col,
                 )
-            if value in seen_ids:
-                raise RealUISyntaxError(
-                    f"Identifiant dupliqué dans l'écran : id='{value}'.",
-                    doc.filename,
-                    node.line,
-                    node.col,
-                )
-            seen_ids.add(value)
+            if not _is_dynamic_expr(value):
+                if value in seen_ids:
+                    raise RealUISyntaxError(
+                        f"Identifiant dupliqué dans l'écran : id='{value}'.",
+                        doc.filename,
+                        node.line,
+                        node.col,
+                    )
+                seen_ids.add(value)
 
-    # Empêche deux composants frères sur la même ligne
-    last_child_line: int | None = None
+    last_child_line = None
     for child in node.children:
         if last_child_line is not None and child.line == last_child_line:
             raise RealUISyntaxError(
@@ -345,12 +414,17 @@ def _validate_node(
                 child.col,
             )
         last_child_line = child.line
-        _validate_node(child, doc, seen_ids, parent_line=node.line)
+        _validate_node(
+            child,
+            doc,
+            seen_ids,
+            parent_tag=node.tag,
+            parent_line=node.line,
+        )
 
 
 def validate_document(doc: Document) -> None:
     """Valide les blocs theme, style et chaque écran de l'AST."""
-    # Validation du bloc `theme {}`
     for key, val in doc.theme.items():
         if key not in THEME_KEYS:
             hint = _suggest(key, THEME_KEYS)
@@ -373,7 +447,6 @@ def validate_document(doc: Document) -> None:
                 1,
             )
 
-    # Validation des blocs `style <nom> {}`
     for style_name, rules in doc.styles.items():
         for key, val in rules.items():
             if key not in STYLE_KEYS:
@@ -392,7 +465,6 @@ def validate_document(doc: Document) -> None:
                     1,
                 )
 
-    # Validation de chaque écran
     for screen_node in doc.screens.values():
         seen_ids: set[str] = set()
         _validate_node(screen_node, doc, seen_ids)

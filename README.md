@@ -7,4 +7,4 @@ Un seul fichier (`.realui`), un seul runtime, des composants embarqués (CSS, ic
 
 ## Installation
 ```bash
-pip install realui-framework
+pip install realui

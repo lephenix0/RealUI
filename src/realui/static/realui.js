@@ -1,7 +1,7 @@
 /**
  * Real UI — Moteur client universel (Protocole JSON WebSocket).
- * Indépendant du langage backend : écoute les événements utilisateur,
- * applique les patchs DOM envoyés par le serveur et gère le Hot Reload.
+ * Gère les événements (avec arg), les formulaires, le re-rendu réactif (@for/@if),
+ * la navigation multi-écrans (History API) et le Hot Reload instantané.
  */
 (function () {
   "use strict";
@@ -13,6 +13,12 @@
   let hasConnectedOnce = false;
   let reconnectTimer = null;
   let serverStopped = false;
+
+  /** Lit le nom d'écran présent dans l'URL (?screen=...). */
+  function getUrlScreen() {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("screen") || "";
+  }
 
   /** Met à jour le badge discret de statut en mode développement. */
   function setDevStatus(label, state) {
@@ -70,6 +76,8 @@
     const el = document.getElementById(msg.target);
     if (!el) return;
 
+    const visibilityTarget = el.closest(".rui-checkbox") || el;
+
     switch (msg.op) {
       case "set_text":
         el.textContent = msg.value;
@@ -77,15 +85,31 @@
       case "set_value":
         el.value = msg.value;
         break;
+      case "set_checked":
+        el.checked = Boolean(msg.value);
+        break;
       case "show":
-        el.classList.remove("rui-hidden");
+        visibilityTarget.classList.remove("rui-hidden");
         break;
       case "hide":
-        el.classList.add("rui-hidden");
+        visibilityTarget.classList.add("rui-hidden");
         break;
       default:
         break;
     }
+  }
+
+  /** Remplace le contenu de l'écran actif et sa feuille de styles. */
+  function renderScreen(html, css) {
+    const styleEl = document.getElementById("rui-styles");
+    const rootEl = document.getElementById("rui-root");
+    if (styleEl && typeof css === "string") {
+      styleEl.textContent = css;
+    }
+    if (rootEl && typeof html === "string") {
+      rootEl.innerHTML = html;
+    }
+    hideErrorOverlay();
   }
 
   /** Envoie un objet JSON au serveur si la connexion WebSocket est ouverte. */
@@ -116,7 +140,14 @@
 
     if (msg.type === "get_value") {
       const el = document.getElementById(msg.target);
-      const value = el && "value" in el ? el.value : "";
+      let value = "";
+      if (el) {
+        if (el.type === "checkbox") {
+          value = Boolean(el.checked);
+        } else if ("value" in el) {
+          value = el.value;
+        }
+      }
       sendJson({
         type: "value_response",
         request_id: msg.request_id,
@@ -125,29 +156,36 @@
       return;
     }
 
-    // Hot Reload instantané d'un fichier .realui sans perdre la session
+    // Re-rendu réactif suite à session.render() ou ui.broadcast_render()
+    if (msg.type === "render") {
+      renderScreen(msg.html, msg.css);
+      return;
+    }
+
+    if (msg.type === "navigate") {
+      renderScreen(msg.html, msg.css);
+      if (msg.push_history) {
+        const nextUrl = msg.is_default
+          ? window.location.pathname
+          : `${window.location.pathname}?screen=${encodeURIComponent(msg.screen)}`;
+        window.history.pushState({ screen: msg.screen }, "", nextUrl);
+      }
+      window.scrollTo({ top: 0, behavior: "instant" });
+      return;
+    }
+
     if (msg.type === "hmr_update") {
-      const styleEl = document.getElementById("rui-styles");
-      const rootEl = document.getElementById("rui-root");
-      if (styleEl && typeof msg.css === "string") {
-        styleEl.textContent = msg.css;
-      }
-      if (rootEl && typeof msg.html === "string") {
-        rootEl.innerHTML = msg.html;
-      }
-      hideErrorOverlay();
+      renderScreen(msg.html, msg.css);
       setDevStatus("Mis à jour", "ok");
       setTimeout(() => setDevStatus("Connecté", "ok"), 1200);
       return;
     }
 
-    // Affichage en direct d'une erreur de syntaxe .realui ou d'une exception serveur
     if (msg.type === "hmr_error") {
       showErrorOverlay(msg.title, msg.location, msg.message);
       return;
     }
 
-    // Arrêt volontaire demandé via la touche 'q'
     if (msg.type === "shutdown") {
       serverStopped = true;
       if (reconnectTimer) {
@@ -164,12 +202,14 @@
     }
   }
 
-  /** Ouvre la connexion WebSocket et gère la reconnexion automatique. */
+  /** Ouvre la connexion WebSocket avec l'écran initial de l'URL et gère la reconnexion. */
   function connect() {
     if (serverStopped) return;
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${protocol}//${window.location.host}/_realui/ws`;
+    const currentScreen = getUrlScreen();
+    const query = currentScreen ? `?screen=${encodeURIComponent(currentScreen)}` : "";
+    const wsUrl = `${protocol}//${window.location.host}/_realui/ws${query}`;
 
     socket = new WebSocket(wsUrl);
 
@@ -179,7 +219,6 @@
         reconnectTimer = null;
       }
 
-      // Si le serveur Python vient de redémarrer, on recharge la page automatiquement
       if (hasConnectedOnce && isDevMode) {
         window.location.reload();
         return;
@@ -211,19 +250,37 @@
     });
   }
 
-  // Délégation globale des clics sur tout composant ayant un attribut data-action
+  // Délégation globale des clics : actions Python (avec arg) et navigation directe
   document.addEventListener("click", (event) => {
-    const trigger = event.target.closest("[data-action]");
-    if (!trigger) return;
+    const actionEl = event.target.closest("[data-action]");
+    if (actionEl) {
+      sendJson({
+        type: "event",
+        event: "click",
+        action: actionEl.dataset.action,
+        target: actionEl.id || "",
+        arg: actionEl.dataset.arg || "",
+      });
+      return;
+    }
 
+    const navEl = event.target.closest("[data-navigate]");
+    if (navEl) {
+      sendJson({
+        type: "navigate",
+        screen: navEl.dataset.navigate,
+        push_history: true,
+      });
+    }
+  });
+
+  window.addEventListener("popstate", () => {
     sendJson({
-      type: "event",
-      event: "click",
-      action: trigger.dataset.action,
-      target: trigger.id || "",
+      type: "navigate",
+      screen: getUrlScreen(),
+      push_history: false,
     });
   });
 
-  // Lancement immédiat de la connexion WebSocket
   connect();
 })();

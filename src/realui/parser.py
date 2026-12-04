@@ -28,7 +28,7 @@ class Token:
 
 @dataclass
 class Node:
-    """Nœud de l'arbre syntaxique (AST) représentant un composant .realui."""
+    """Nœud de l'arbre syntaxique (AST) représentant un composant ou une directive (@for, @if)."""
 
     tag: str
     text: str | None = None
@@ -36,7 +36,7 @@ class Node:
     children: list[Node] = field(default_factory=list)
     line: int = 1
     col: int = 1
-    # Position de fin du nœud (utile pour le futur LSP et les annotations groupées)
+    # Position de fin du nœud (préparée pour le futur LSP et les annotations groupées)
     end_line: int = 1
     end_col: int = 1
 
@@ -98,13 +98,13 @@ class Lexer:
             # Commentaire multi-lignes : /* ... */
             if ch == "/" and self._peek(1) == "*":
                 start_line, start_col = self.line, self.col
-                self._advance()  # consomme '/'
-                self._advance()  # consomme '*'
+                self._advance()
+                self._advance()
                 closed = False
                 while self.pos < self.length:
                     if self._peek() == "*" and self._peek(1) == "/":
-                        self._advance()  # consomme '*'
-                        self._advance()  # consomme '/'
+                        self._advance()
+                        self._advance()
                         closed = True
                         break
                     self._advance()
@@ -125,12 +125,23 @@ class Lexer:
             elif ch == "}":
                 self._advance()
                 tokens.append(Token("RBRACE", "}", start_line, start_col))
+            elif ch == "(":
+                self._advance()
+                tokens.append(Token("LPAREN", "(", start_line, start_col))
+            elif ch == ")":
+                self._advance()
+                tokens.append(Token("RPAREN", ")", start_line, start_col))
+            elif ch == ".":
+                self._advance()
+                tokens.append(Token("DOT", ".", start_line, start_col))
             elif ch == "=":
                 self._advance()
                 tokens.append(Token("EQUALS", "=", start_line, start_col))
             elif ch == ":":
                 self._advance()
                 tokens.append(Token("COLON", ":", start_line, start_col))
+            elif ch == "@":
+                tokens.append(self._read_directive(start_line, start_col))
             elif ch == '"':
                 tokens.append(self._read_string(start_line, start_col))
             elif ch.isdigit():
@@ -148,9 +159,24 @@ class Lexer:
         tokens.append(Token("EOF", None, self.line, self.col))
         return tokens
 
+    def _read_directive(self, line: int, col: int) -> Token:
+        """Lit une directive commençant par '@' (ex: @for, @if)."""
+        self._advance()  # consomme '@'
+        chars: list[str] = []
+        while self.pos < self.length and (self._peek().isalnum() or self._peek() == "_"):
+            chars.append(self._advance())
+        if not chars:
+            raise RealUISyntaxError(
+                "Nom de directive attendu après '@' (ex: @for ou @if).",
+                self.filename,
+                line,
+                col,
+            )
+        return Token("DIRECTIVE", "@" + "".join(chars), line, col)
+
     def _read_string(self, line: int, col: int) -> Token:
         """Lit une chaîne entre guillemets doubles avec gestion des échappements."""
-        self._advance()  # consomme le guillemet ouvrant
+        self._advance()
         chars: list[str] = []
         while self.pos < self.length:
             ch = self._advance()
@@ -240,6 +266,35 @@ class Parser:
             tok.col,
         )
 
+    def _parse_dotted_path(self) -> str:
+        """Lit un chemin de variable simple ou imbriqué (ex: tasks ou user.tasks)."""
+        parts = [self._expect("IDENT", "Nom de variable attendu").value]
+        while self._cur().kind == "DOT":
+            self.pos += 1
+            parts.append(self._expect("IDENT", "Nom de champ attendu après '.'").value)
+        return ".".join(parts)
+
+    def _parse_condition(self) -> str:
+        """Lit une condition pour @if : `var`, `not var`, `empty(var)` ou `not empty(var)`."""
+        negated = False
+        if self._cur().kind == "IDENT" and self._cur().value == "not":
+            negated = True
+            self.pos += 1
+
+        if (
+            self._cur().kind == "IDENT"
+            and self._cur().value == "empty"
+            and self._peek().kind == "LPAREN"
+        ):
+            self.pos += 2  # consomme 'empty' et '('
+            inner = self._parse_dotted_path()
+            self._expect("RPAREN", "Parenthèse fermante ')' attendue après empty(...)")
+            expr = f"empty({inner})"
+        else:
+            expr = self._parse_dotted_path()
+
+        return f"not {expr}" if negated else expr
+
     def parse(self) -> Document:
         """Analyse les blocs de premier niveau : theme, style et screen."""
         doc = Document(filename=self.filename)
@@ -292,28 +347,79 @@ class Parser:
         return values
 
     def _parse_children(self) -> list[Node]:
-        """Analyse tous les composants enfants jusqu'à l'accolade fermante '}'."""
+        """Analyse tous les composants et directives enfants jusqu'à '}'."""
         nodes: list[Node] = []
         while self._cur().kind not in ("RBRACE", "EOF"):
             nodes.append(self._parse_node())
         return nodes
 
+    def _parse_directive_node(self) -> Node:
+        """Analyse une directive de contrôle de rendu : @for ou @if."""
+        dir_tok = self._expect("DIRECTIVE")
+
+        if dir_tok.value == "@for":
+            var_tok = self._expect("IDENT", "Nom de variable attendu après '@for' (ex: @for item in liste)")
+            in_tok = self._expect("IDENT", "Mot-clé 'in' attendu dans '@for'")
+            if in_tok.value != "in":
+                raise RealUISyntaxError(
+                    f"Mot-clé 'in' attendu dans '@for', reçu {in_tok.value!r}.",
+                    self.filename,
+                    in_tok.line,
+                    in_tok.col,
+                )
+            iterable_path = self._parse_dotted_path()
+            self._expect("LBRACE", "Accolade ouvrante '{' attendue après '@for'")
+            children = self._parse_children()
+            rbrace = self._expect("RBRACE", "Accolade fermante '}' manquante pour '@for'")
+            return Node(
+                tag="@for",
+                props={"var": var_tok.value, "iterable": iterable_path},
+                children=children,
+                line=dir_tok.line,
+                col=dir_tok.col,
+                end_line=rbrace.line,
+                end_col=rbrace.col,
+            )
+
+        if dir_tok.value == "@if":
+            condition = self._parse_condition()
+            self._expect("LBRACE", "Accolade ouvrante '{' attendue après '@if'")
+            children = self._parse_children()
+            rbrace = self._expect("RBRACE", "Accolade fermante '}' manquante pour '@if'")
+            return Node(
+                tag="@if",
+                props={"condition": condition},
+                children=children,
+                line=dir_tok.line,
+                col=dir_tok.col,
+                end_line=rbrace.line,
+                end_col=rbrace.col,
+            )
+
+        raise RealUISyntaxError(
+            f"Directive inconnue : '{dir_tok.value}' (directives autorisées : @for, @if).",
+            self.filename,
+            dir_tok.line,
+            dir_tok.col,
+        )
+
     def _parse_node(self) -> Node:
-        """Analyse un composant : nom, texte optionnel, attributs et bloc enfants."""
+        """Analyse un composant ou une directive dynamique (@for / @if)."""
+        if self._cur().kind == "DIRECTIVE":
+            return self._parse_directive_node()
+
         tag_tok = self._expect("IDENT", "Nom de composant attendu")
         text: str | None = None
         if self._cur().kind == "STRING":
             text = self._cur().value
             self.pos += 1
 
-        # Lecture des attributs clé=valeur
         props: dict[str, Any] = {}
         while self._cur().kind == "IDENT" and self._peek().kind == "EQUALS":
             key = self._cur().value
-            self.pos += 2  # consomme le nom d'attribut et '='
+            self.pos += 2
             props[key] = self._parse_value()
 
-        # Lecture éventuelle des enfants entre accolades
         children: list[Node] = []
         if self._cur().kind == "LBRACE":
             self.pos += 1

@@ -75,20 +75,43 @@ async def push_ui_update(
     ui_file: Path,
     sessions: SessionManager,
     *,
+    shared_state: dict[str, object] | None = None,
     reason: str = "mis à jour",
     last_had_error: bool = False,
 ) -> bool:
-    """Recompile le fichier .realui et diffuse le patch ou l'erreur aux clients."""
+    """
+    Recompile le fichier .realui et diffuse à chaque utilisateur le rendu
+    de son écran actif avec ses données dynamiques (ui.state + session.state).
+    """
     target = ui_file.resolve()
     start = time.perf_counter()
+    base_state = shared_state or {}
     try:
         doc = parse_file(target, strict=True)
-        html_fragment, css_text = compile_screen_fragment(doc)
+        default_screen = next(iter(doc.screens), None)
         elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
 
-        await sessions.broadcast_json(
-            {"type": "hmr_update", "html": html_fragment, "css": css_text}
-        )
+        for session in sessions.all_sessions():
+            screen_name = (
+                session.current_screen
+                if session.current_screen in doc.screens
+                else default_screen
+            )
+            session.current_screen = screen_name
+            ctx = {**base_state, **session.state}
+            html_fragment, css_text = compile_screen_fragment(
+                doc, screen_name=screen_name, context=ctx
+            )
+            try:
+                await session.send_json(
+                    {
+                        "type": "hmr_update",
+                        "html": html_fragment,
+                        "css": css_text,
+                    }
+                )
+            except Exception:
+                sessions.remove(session)
 
         if last_had_error:
             log_hmr(f"{target.name} corrigé et rechargé ({elapsed_ms} ms)")
@@ -120,7 +143,11 @@ async def push_ui_update(
         return True
 
 
-async def watch_ui_file(ui_file: Path, sessions: SessionManager) -> None:
+async def watch_ui_file(
+    ui_file: Path,
+    sessions: SessionManager,
+    shared_state: dict[str, object] | None = None,
+) -> None:
     """Surveille en arrière-plan le fichier .realui et pousse chaque sauvegarde en direct."""
     target = ui_file.resolve()
     last_had_error = False
@@ -130,7 +157,11 @@ async def watch_ui_file(ui_file: Path, sessions: SessionManager) -> None:
         if target not in changed_paths:
             continue
         last_had_error = await push_ui_update(
-            target, sessions, reason="mis à jour", last_had_error=last_had_error
+            target,
+            sessions,
+            shared_state=shared_state,
+            reason="mis à jour",
+            last_had_error=last_had_error,
         )
 
 
