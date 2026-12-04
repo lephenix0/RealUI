@@ -1,0 +1,398 @@
+from __future__ import annotations
+
+import difflib
+from typing import Any
+
+from realui.parser import Document, Node, RealUISyntaxError
+from realui.styles import RADIUS_SCALE, SHADOW_SCALE, SPACING_SCALE
+
+# Pas d'indentation officiel de Real UI (2 espaces par niveau d'imbrication)
+INDENT_STEP = 2
+# Indice affiché sur toutes les erreurs de mise en forme
+FORMAT_HINT = "(appuyez sur 'f' ou lancez 'realui fmt')"
+
+# Composants reconnus et leurs règles : (peut_avoir_enfants, props_spécifiques_autorisées)
+COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
+    "screen": (True, {"name", "layout", "align"}),
+    "header": (True, {"layout", "align"}),
+    "body": (True, {"layout", "align"}),
+    "card": (True, {"layout", "align"}),
+    "row": (True, {"layout", "align"}),
+    "column": (True, {"layout", "align"}),
+    "title": (False, {"size", "weight", "tone"}),
+    "text": (False, {"size", "weight", "tone"}),
+    "badge": (False, {"size", "weight", "tone", "variant"}),
+    "input": (False, {"type", "placeholder", "value"}),
+    "button": (False, {"action", "variant"}),
+    "icon": (False, {"size"}),
+}
+
+# Attributs communs acceptés sur tous les composants
+COMMON_PROPS: set[str] = {"id", "apply", "hidden", "padding", "gap", "shadow", "rounded"}
+
+# Valeurs autorisées pour les attributs énumérés
+ENUM_VALUES: dict[str, set[str]] = {
+    "layout": {"column", "row"},
+    "align": {"start", "center", "end", "between"},
+    "size": {"sm", "md", "lg", "xl"},
+    "weight": {"normal", "medium", "bold"},
+    "tone": {"muted", "primary", "danger"},
+    "variant": {"primary", "secondary", "danger"},
+    "type": {"text", "password", "email", "number", "search", "tel", "url"},
+    "padding": set(SPACING_SCALE.keys()),
+    "shadow": set(SHADOW_SCALE.keys()),
+    "rounded": set(RADIUS_SCALE.keys()),
+}
+
+# Clés valides pour les blocs racine `theme {}` et `style {}`
+THEME_KEYS: set[str] = {"primary", "surface", "radius", "mode"}
+THEME_MODES: set[str] = {"light", "dark", "auto"}
+STYLE_KEYS: set[str] = {
+    "padding",
+    "gap",
+    "background",
+    "border",
+    "shadow",
+    "rounded",
+    "color",
+    "width",
+    "max-width",
+}
+
+# Icônes SVG disponibles localement
+VALID_ICONS: set[str] = {"user", "home", "bell", "check", "search", "plus"}
+
+
+def _extract_code_without_strings_or_comments(
+    line: str, in_block_comment: bool
+) -> tuple[str, bool, bool]:
+    """
+    Extrait uniquement la partie code d'une ligne en ignorant le contenu
+    des chaînes "..." et des commentaires (//, #, /* ... */).
+    Retourne : (code_nettoyé, nouvel_état_commentaire_multiligne, est_ligne_commentaire).
+    """
+    result: list[str] = []
+    i = 0
+    length = len(line)
+    in_string = False
+
+    while i < length:
+        ch = line[i]
+        nxt = line[i + 1] if i + 1 < length else ""
+
+        if in_block_comment:
+            if ch == "*" and nxt == "/":
+                in_block_comment = False
+                i += 2
+            else:
+                i += 1
+            continue
+
+        if in_string:
+            if ch == "\\" and i + 1 < length:
+                i += 2
+                continue
+            if ch == '"':
+                in_string = False
+            i += 1
+            continue
+
+        # Commentaire sur une ligne : ignore le reste de la ligne
+        if ch == "#" or (ch == "/" and nxt == "/"):
+            break
+
+        # Début d'un commentaire multi-lignes
+        if ch == "/" and nxt == "*":
+            in_block_comment = True
+            i += 2
+            continue
+
+        # Chaîne de caractères : on ignore son contenu pour ne pas fausser les accolades
+        if ch == '"':
+            in_string = True
+            result.append('"')
+            i += 1
+            continue
+
+        result.append(ch)
+        i += 1
+
+    code = "".join(result).strip()
+    is_comment_only = len(code) == 0
+    return code, in_block_comment, is_comment_only
+
+
+def validate_indentation(source: str, filename: str = "<memory>") -> None:
+    """
+    Vérifie les règles strictes de mise en forme d'un fichier .realui :
+    - Aucune tabulation en début de ligne (espaces uniquement)
+    - Indentation exacte de 2 espaces par niveau d'imbrication
+    - Une seule instruction par ligne (pas de code après '{' ni avant '}')
+    """
+    depth = 0
+    in_block_comment = False
+
+    for line_no, raw_line in enumerate(source.splitlines(), start=1):
+        if not raw_line.strip():
+            continue
+
+        # Extrait le préfixe blanc en début de ligne
+        leading_len = len(raw_line) - len(raw_line.lstrip(" \t"))
+        leading = raw_line[:leading_len]
+
+        if "\t" in leading:
+            raise RealUISyntaxError(
+                f"Tabulation interdite : utilisez 2 espaces par niveau {FORMAT_HINT}.",
+                filename,
+                line_no,
+                1,
+            )
+
+        # Définit la variable `code` en retirant chaînes et commentaires
+        code, in_block_comment, is_comment_only = _extract_code_without_strings_or_comments(
+            raw_line, in_block_comment
+        )
+
+        # Les lignes contenant uniquement un commentaire restent souples
+        if is_comment_only:
+            continue
+
+        # Interdit du code après '{' sur la même ligne
+        if "{" in code:
+            after_brace = code.split("{", 1)[1].strip()
+            if after_brace:
+                raise RealUISyntaxError(
+                    f"Un bloc '{{' doit aller à la ligne avant son contenu {FORMAT_HINT}.",
+                    filename,
+                    line_no,
+                    raw_line.find("{") + 1,
+                )
+
+        # Interdit du code collé avant ou après '}' sur la même ligne
+        if "}" in code and code != "}":
+            raise RealUISyntaxError(
+                f"L'accolade fermante '}}' doit être seule sur sa ligne {FORMAT_HINT}.",
+                filename,
+                line_no,
+                raw_line.find("}") + 1,
+            )
+
+        # Si la ligne ferme un bloc, on décrémente la profondeur avant de contrôler l'alignement
+        if code == "}":
+            depth = max(0, depth - 1)
+
+        expected_indent = depth * INDENT_STEP
+        if leading_len != expected_indent:
+            raise RealUISyntaxError(
+                f"Indentation invalide : {expected_indent} espace(s) attendu(s), "
+                f"{leading_len} trouvé(s) {FORMAT_HINT}.",
+                filename,
+                line_no,
+                1,
+            )
+
+        # Si la ligne ouvre un bloc, le contenu suivant devra être indenté d'un niveau
+        if code.endswith("{"):
+            depth += 1
+
+
+def _suggest(name: str, valid_names: set[str]) -> str:
+    """Propose le mot-clé valide le plus proche en cas de faute de frappe."""
+    matches = difflib.get_close_matches(name, sorted(valid_names), n=1, cutoff=0.6)
+    return f" Vouliez-vous dire '{matches[0]}' ?" if matches else ""
+
+
+def _validate_prop_value(
+    tag: str, key: str, value: Any, filename: str, line: int, col: int
+) -> None:
+    """Vérifie le type et la valeur autorisée d'un attribut de composant."""
+    if key == "hidden" and not isinstance(value, bool):
+        raise RealUISyntaxError(
+            "L'attribut 'hidden' attend un booléen (true ou false).", filename, line, col
+        )
+
+    if key == "gap" and not isinstance(value, int):
+        raise RealUISyntaxError(
+            "L'attribut 'gap' attend un nombre entier (ex: gap=4).", filename, line, col
+        )
+
+    if tag == "icon" and key == "size":
+        if not isinstance(value, int) or value <= 0:
+            raise RealUISyntaxError(
+                "L'attribut 'size' sur 'icon' attend un entier positif (ex: size=24).",
+                filename,
+                line,
+                col,
+            )
+        return
+
+    if key in ENUM_VALUES:
+        allowed = ENUM_VALUES[key]
+        if not isinstance(value, str) or value not in allowed:
+            choices = ", ".join(sorted(allowed))
+            raise RealUISyntaxError(
+                f"Valeur invalide pour '{key}' : {value!r} (valeurs autorisées : {choices}).",
+                filename,
+                line,
+                col,
+            )
+
+
+def _validate_node(
+    node: Node,
+    doc: Document,
+    seen_ids: set[str],
+    parent_line: int | None = None,
+) -> None:
+    """Valide récursivement un composant, ses attributs, ses styles et ses enfants."""
+    if parent_line is not None and node.line == parent_line:
+        raise RealUISyntaxError(
+            f"Le composant '{node.tag}' doit être placé sur sa propre ligne.",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
+    if node.tag not in COMPONENT_SPECS:
+        hint = _suggest(node.tag, set(COMPONENT_SPECS.keys()))
+        raise RealUISyntaxError(
+            f"Composant inconnu : '{node.tag}'.{hint}",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
+    can_have_children, specific_props = COMPONENT_SPECS[node.tag]
+    if not can_have_children and node.children:
+        raise RealUISyntaxError(
+            f"Le composant '{node.tag}' ne peut pas contenir de composants enfants.",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
+    # Vérifie que l'icône demandée existe bien dans le sprite embarqué
+    if node.tag == "icon":
+        icon_name = node.text or ""
+        if icon_name not in VALID_ICONS:
+            hint = _suggest(icon_name, VALID_ICONS)
+            choices = ", ".join(sorted(VALID_ICONS))
+            raise RealUISyntaxError(
+                f"Icône inconnue : '{icon_name}'.{hint} (disponibles : {choices})",
+                doc.filename,
+                node.line,
+                node.col,
+            )
+
+    allowed_props = COMMON_PROPS | specific_props
+    for key, value in node.props.items():
+        if key not in allowed_props:
+            hint = _suggest(key, allowed_props)
+            raise RealUISyntaxError(
+                f"Attribut inconnu '{key}' sur le composant '{node.tag}'.{hint}",
+                doc.filename,
+                node.line,
+                node.col,
+            )
+
+        _validate_prop_value(node.tag, key, value, doc.filename, node.line, node.col)
+
+        # Vérifie que chaque style référencé par apply="..." existe dans le fichier
+        if key == "apply":
+            if not isinstance(value, str) or not value.strip():
+                raise RealUISyntaxError(
+                    "L'attribut 'apply' doit contenir au moins un nom de style.",
+                    doc.filename,
+                    node.line,
+                    node.col,
+                )
+            for style_name in value.split():
+                if style_name not in doc.styles:
+                    hint = _suggest(style_name, set(doc.styles.keys()))
+                    raise RealUISyntaxError(
+                        f"Style introuvable dans apply : '{style_name}'.{hint}",
+                        doc.filename,
+                        node.line,
+                        node.col,
+                    )
+
+        # Garantit l'unicité des identifiants dans un même écran
+        if key == "id":
+            if not isinstance(value, str) or not value.strip():
+                raise RealUISyntaxError(
+                    "L'attribut 'id' doit être une chaîne non vide.",
+                    doc.filename,
+                    node.line,
+                    node.col,
+                )
+            if value in seen_ids:
+                raise RealUISyntaxError(
+                    f"Identifiant dupliqué dans l'écran : id='{value}'.",
+                    doc.filename,
+                    node.line,
+                    node.col,
+                )
+            seen_ids.add(value)
+
+    # Empêche deux composants frères sur la même ligne
+    last_child_line: int | None = None
+    for child in node.children:
+        if last_child_line is not None and child.line == last_child_line:
+            raise RealUISyntaxError(
+                f"Un seul composant par ligne est autorisé ('{child.tag}' est collé au précédent).",
+                doc.filename,
+                child.line,
+                child.col,
+            )
+        last_child_line = child.line
+        _validate_node(child, doc, seen_ids, parent_line=node.line)
+
+
+def validate_document(doc: Document) -> None:
+    """Valide les blocs theme, style et chaque écran de l'AST."""
+    # Validation du bloc `theme {}`
+    for key, val in doc.theme.items():
+        if key not in THEME_KEYS:
+            hint = _suggest(key, THEME_KEYS)
+            raise RealUISyntaxError(
+                f"Propriété de thème inconnue : '{key}'.{hint}", doc.filename, 1, 1
+            )
+        if key == "mode" and str(val) not in THEME_MODES:
+            raise RealUISyntaxError(
+                f"Mode de thème invalide : {val!r} (attendu : light, dark ou auto).",
+                doc.filename,
+                1,
+                1,
+            )
+        if key == "radius" and str(val) not in RADIUS_SCALE:
+            choices = ", ".join(sorted(RADIUS_SCALE.keys()))
+            raise RealUISyntaxError(
+                f"Valeur 'radius' invalide dans theme : {val!r} ({choices}).",
+                doc.filename,
+                1,
+                1,
+            )
+
+    # Validation des blocs `style <nom> {}`
+    for style_name, rules in doc.styles.items():
+        for key, val in rules.items():
+            if key not in STYLE_KEYS:
+                hint = _suggest(key, STYLE_KEYS)
+                raise RealUISyntaxError(
+                    f"Propriété inconnue '{key}' dans le style '{style_name}'.{hint}",
+                    doc.filename,
+                    1,
+                    1,
+                )
+            if key == "border" and not isinstance(val, bool):
+                raise RealUISyntaxError(
+                    f"La propriété 'border' dans style '{style_name}' attend true ou false.",
+                    doc.filename,
+                    1,
+                    1,
+                )
+
+    # Validation de chaque écran
+    for screen_node in doc.screens.values():
+        seen_ids: set[str] = set()
+        _validate_node(screen_node, doc, seen_ids)

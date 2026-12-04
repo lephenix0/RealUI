@@ -1,0 +1,22 @@
+
+# Environnements virtuels
+.venv/
+venv/
+.env/
+
+# Caches et builds Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Éditeurs et OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+CAHIER DES CHARGES/
+# Variables d'environnement
+.env
+.env.*

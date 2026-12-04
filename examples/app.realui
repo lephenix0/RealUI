@@ -1,0 +1,52 @@
+// Configuration globale du thème Real UI
+theme {
+  primary: "#2563EB"
+  surface: "#FFFFFF"
+  radius: "md"
+  mode: "auto"
+}
+
+/* Bloc de style réutilisable (équivalent @apply) */
+style panel {
+  padding: "lg"
+  background: "surface"
+  border: true
+  shadow: "sm"
+  rounded: "lg"
+}
+
+screen home {
+  header padding="md" shadow="sm" align="between" {
+    title "Tableau de bord Real UI" size="xl" weight="bold"
+    icon "user" size=24
+  }
+
+  body layout="column" gap=4 padding="lg" {
+    // Carte 1 : état strictement isolé par utilisateur (session)
+    card apply="panel" {
+      text "Bienvenue dans Real UI" id="welcome_text" size="lg" weight="medium"
+      text "Chaque onglet garde son propre message isolé." tone="muted" size="sm"
+      input id="user_name" placeholder="Votre nom..."
+      row align="start" {
+        button "Valider" action="handle_valider" variant="primary"
+        button "Effacer" action="handle_effacer" variant="secondary"
+        button "Afficher/Masquer l'aide" action="toggle_help" variant="secondary"
+      }
+      text "Astuce : modifie ce fichier et fais Ctrl+S pour voir le Hot Reload sans F5 !" id="help_box" tone="primary" size="sm" hidden=true
+    }
+
+    // Carte 2 : compteur partagé en temps réel entre tous les onglets (broadcast)
+    card apply="panel" {
+      row align="between" {
+        column {
+          title "Compteur temps réel partagé" size="md" weight="bold"
+          text "Ouvre deux onglets côte à côte pour tester le multi-utilisateurs." tone="muted" size="sm"
+        }
+        badge "0 clic" id="shared_counter"
+      }
+      row align="start" {
+        button "+1 pour tout le monde" action="increment_shared" variant="primary"
+      }
+    }
+  }
+}
