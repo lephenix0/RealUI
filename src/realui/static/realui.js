@@ -1,7 +1,7 @@
 /**
  * Real UI — Moteur client universel (Protocole JSON WebSocket).
- * Gère les événements (avec arg), les formulaires, le re-rendu réactif (@for/@if),
- * la navigation multi-écrans (History API) et le Hot Reload instantané.
+ * Gère les événements, formulaires, re-rendus (@for/@if), navigation,
+ * thèmes dynamiques, effet Ripple Material et Hot Reload instantané.
  */
 (function () {
   "use strict";
@@ -14,13 +14,11 @@
   let reconnectTimer = null;
   let serverStopped = false;
 
-  /** Lit le nom d'écran présent dans l'URL (?screen=...). */
   function getUrlScreen() {
     const params = new URLSearchParams(window.location.search);
     return params.get("screen") || "";
   }
 
-  /** Met à jour le badge discret de statut en mode développement. */
   function setDevStatus(label, state) {
     if (!isDevMode) return;
     const dot = document.getElementById("rui-dev-dot");
@@ -33,7 +31,6 @@
     if (state === "err") dot.classList.add("rui-dot-err");
   }
 
-  /** Affiche le panneau d'erreur en direct sans recharger la page. */
   function showErrorOverlay(title, location, message) {
     const overlay = document.getElementById("rui-error-overlay");
     if (!overlay) return;
@@ -50,20 +47,18 @@
     setDevStatus("Erreur", "err");
   }
 
-  /** Masque automatiquement le panneau d'erreur dès que le fichier est corrigé. */
   function hideErrorOverlay() {
     const overlay = document.getElementById("rui-error-overlay");
     if (overlay) overlay.classList.add("rui-hidden");
   }
 
-  /** Affiche une notification toast temporaire en haut à droite. */
   function showToast(message, tone) {
     const container = document.getElementById("rui-toast-container");
     if (!container) return;
 
     const toast = document.createElement("div");
     toast.className = `rui-toast rui-toast-${tone || "info"}`;
-    toast.textContent = message; // Protection XSS : jamais innerHTML
+    toast.textContent = message;
     container.appendChild(toast);
 
     setTimeout(() => {
@@ -71,7 +66,46 @@
     }, 3200);
   }
 
-  /** Applique une instruction de patch DOM reçue du serveur. */
+  /** Applique le mode clair/sombre/auto et le mémorise dans localStorage. */
+  function applyThemeMode(mode) {
+    const root = document.documentElement;
+    if (mode === "light" || mode === "dark") {
+      root.dataset.theme = mode;
+      try {
+        localStorage.setItem("rui-theme", mode);
+      } catch {
+        /* ignore si le stockage local est bloqué */
+      }
+    } else {
+      root.dataset.theme = root.dataset.themeMode || "auto";
+      try {
+        localStorage.removeItem("rui-theme");
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  /** Met à jour le preset et la densité sur <html> lors d'un Hot Reload .realui. */
+  function applyThemeMeta(theme) {
+    if (!theme) return;
+    const root = document.documentElement;
+    if (theme.preset) root.dataset.preset = theme.preset;
+    if (theme.density) root.dataset.density = theme.density;
+    if (theme.mode) {
+      root.dataset.themeMode = theme.mode;
+      let saved = null;
+      try {
+        saved = localStorage.getItem("rui-theme");
+      } catch {
+        saved = null;
+      }
+      if (saved !== "light" && saved !== "dark") {
+        root.dataset.theme = theme.mode;
+      }
+    }
+  }
+
   function applyPatch(msg) {
     const el = document.getElementById(msg.target);
     if (!el) return;
@@ -99,7 +133,6 @@
     }
   }
 
-  /** Remplace le contenu de l'écran actif et sa feuille de styles. */
   function renderScreen(html, css) {
     const styleEl = document.getElementById("rui-styles");
     const rootEl = document.getElementById("rui-root");
@@ -112,14 +145,12 @@
     hideErrorOverlay();
   }
 
-  /** Envoie un objet JSON au serveur si la connexion WebSocket est ouverte. */
   function sendJson(payload) {
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify(payload));
     }
   }
 
-  /** Traite chaque message JSON reçu depuis le serveur via WebSocket. */
   function handleMessage(rawData) {
     let msg;
     try {
@@ -135,6 +166,11 @@
 
     if (msg.type === "notify") {
       showToast(msg.message, msg.tone);
+      return;
+    }
+
+    if (msg.type === "set_theme") {
+      applyThemeMode(msg.mode);
       return;
     }
 
@@ -156,7 +192,6 @@
       return;
     }
 
-    // Re-rendu réactif suite à session.render() ou ui.broadcast_render()
     if (msg.type === "render") {
       renderScreen(msg.html, msg.css);
       return;
@@ -175,6 +210,7 @@
     }
 
     if (msg.type === "hmr_update") {
+      applyThemeMeta(msg.theme);
       renderScreen(msg.html, msg.css);
       setDevStatus("Mis à jour", "ok");
       setTimeout(() => setDevStatus("Connecté", "ok"), 1200);
@@ -202,7 +238,6 @@
     }
   }
 
-  /** Ouvre la connexion WebSocket avec l'écran initial de l'URL et gère la reconnexion. */
   function connect() {
     if (serverStopped) return;
 
@@ -250,7 +285,30 @@
     });
   }
 
-  // Délégation globale des clics : actions Python (avec arg) et navigation directe
+  // Effet Ripple Material Design 3 au toucher/clic (respecte prefers-reduced-motion)
+  document.addEventListener("pointerdown", (event) => {
+    if (document.documentElement.dataset.preset !== "material") return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const btn = event.target.closest(".rui-btn");
+    if (!btn) return;
+
+    const rect = btn.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height);
+    const ripple = document.createElement("span");
+    ripple.className = "rui-ripple";
+    ripple.style.width = `${size}px`;
+    ripple.style.height = `${size}px`;
+    ripple.style.left = `${event.clientX - rect.left - size / 2}px`;
+    ripple.style.top = `${event.clientY - rect.top - size / 2}px`;
+    btn.appendChild(ripple);
+
+    const cleanup = () => ripple.remove();
+    ripple.addEventListener("animationend", cleanup, { once: true });
+    setTimeout(cleanup, 600);
+  });
+
+  // Délégation globale des clics : actions Python et navigation
   document.addEventListener("click", (event) => {
     const actionEl = event.target.closest("[data-action]");
     if (actionEl) {

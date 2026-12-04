@@ -10,7 +10,7 @@ from typing import Any
 
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, Response
+from starlette.responses import HTMLResponse, Response, FileResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
@@ -20,6 +20,7 @@ from realui.logger import log_error, log_info, log_warn
 from realui.parser import Document, RealUISyntaxError, parse_file
 from realui.reloader import push_ui_update, watch_ui_file
 from realui.session import Session, SessionManager
+from realui.design import STATIC_FONTS_DIR
 
 STATIC_DIR = Path(__file__).parent / "static"
 CLIENT_JS_PATH = STATIC_DIR / "realui.js"
@@ -106,6 +107,35 @@ def create_asgi_app(
         return Response(
             content=client_js_source,
             media_type="application/javascript; charset=utf-8",
+        )
+
+    user_assets_dir = (ui_file.parent / "assets").resolve()
+
+    async def serve_bundled_font(request: Request) -> Response:
+        """Sert les polices .woff2 embarquées avec un cache navigateur permanent."""
+        filename = request.path_params.get("filename", "")
+        if not filename or Path(filename).name != filename:
+            return Response(status_code=404)
+        font_path = (STATIC_FONTS_DIR / filename).resolve()
+        if not font_path.is_file() or not font_path.is_relative_to(STATIC_FONTS_DIR.resolve()):
+            return Response(status_code=404)
+        return FileResponse(
+            font_path,
+            media_type="font/woff2",
+            headers={"Cache-Control": "public, max-age=31536000, immutable"},
+        )
+
+    async def serve_user_asset(request: Request) -> Response:
+        """Sert les fichiers locaux du dossier assets/ du projet (polices perso, images)."""
+        rel_path = request.path_params.get("filepath", "")
+        if not rel_path or not user_assets_dir.exists():
+            return Response(status_code=404)
+        candidate = (user_assets_dir / rel_path).resolve()
+        if not candidate.is_file() or not candidate.is_relative_to(user_assets_dir):
+            return Response(status_code=404)
+        return FileResponse(
+            candidate,
+            headers={"Cache-Control": "public, max-age=3600"},
         )
 
     async def _render_session(session: Session) -> None:
@@ -285,8 +315,11 @@ def create_asgi_app(
     routes = [
         Route("/", index),
         Route("/_realui/realui.js", serve_client_js),
+        Route("/_realui/fonts/{filename:str}", serve_bundled_font),
+        Route("/_realui/assets/{filepath:path}", serve_user_asset),
         WebSocketRoute("/_realui/ws", websocket_endpoint),
     ]
+    
     if dev_mode:
         routes.append(Route("/_realui/hmr-trigger", trigger_hmr, methods=["POST"]))
         routes.append(Route("/_realui/fmt-trigger", trigger_fmt, methods=["POST"]))

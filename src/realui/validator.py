@@ -3,13 +3,23 @@ from __future__ import annotations
 import difflib
 from typing import Any
 
+from realui.design import (
+    RADIUS_SCALE,
+    SHADOW_SCALE,
+    SPACING_SCALE,
+    STYLE_KEYS,
+    THEME_KEYS,
+    THEME_MODES,
+    VALID_DENSITIES,
+    VALID_FONT_NAMES,
+    VALID_ICONS,
+    VALID_PRESETS,
+    is_valid_font_spec,
+)
 from realui.parser import Document, Node, RealUISyntaxError
-from realui.styles import RADIUS_SCALE, SHADOW_SCALE, SPACING_SCALE
 
 # Pas d'indentation officiel de Real UI (2 espaces par niveau d'imbrication)
 INDENT_STEP = 2
-
-# Indice affiché sur toutes les erreurs de mise en forme
 FORMAT_HINT = "(appuyez sur 'f' ou lancez 'realui fmt')"
 
 # Composants reconnus et leurs règles : (peut_avoir_enfants, props_spécifiques_autorisées)
@@ -20,10 +30,10 @@ COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
     "card": (True, {"layout", "align"}),
     "row": (True, {"layout", "align"}),
     "column": (True, {"layout", "align"}),
-    "title": (False, {"size", "weight", "tone"}),
-    "text": (False, {"size", "weight", "tone"}),
+    "title": (False, {"size", "weight", "tone", "mono"}),
+    "text": (False, {"size", "weight", "tone", "mono"}),
     "label": (False, {"for", "size", "weight", "tone"}),
-    "badge": (False, {"size", "weight", "tone", "variant"}),
+    "badge": (False, {"size", "weight", "tone", "variant", "mono"}),
     "input": (False, {"type", "placeholder", "value"}),
     "textarea": (False, {"placeholder", "value", "rows"}),
     "select": (True, {"value"}),
@@ -33,10 +43,8 @@ COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
     "icon": (False, {"size"}),
 }
 
-# Attributs communs acceptés sur tous les composants
 COMMON_PROPS: set[str] = {"id", "apply", "hidden", "padding", "gap", "shadow", "rounded"}
 
-# Valeurs autorisées pour les attributs énumérés
 ENUM_VALUES: dict[str, set[str]] = {
     "layout": {"column", "row"},
     "align": {"start", "center", "end", "between"},
@@ -48,32 +56,6 @@ ENUM_VALUES: dict[str, set[str]] = {
     "padding": set(SPACING_SCALE.keys()),
     "shadow": set(SHADOW_SCALE.keys()),
     "rounded": set(RADIUS_SCALE.keys()),
-}
-
-THEME_KEYS: set[str] = {"primary", "surface", "radius", "mode"}
-THEME_MODES: set[str] = {"light", "dark", "auto"}
-STYLE_KEYS: set[str] = {
-    "padding",
-    "gap",
-    "background",
-    "border",
-    "shadow",
-    "rounded",
-    "color",
-    "width",
-    "max-width",
-}
-
-VALID_ICONS: set[str] = {
-    "user",
-    "home",
-    "bell",
-    "check",
-    "search",
-    "plus",
-    "arrow-left",
-    "settings",
-    "trash",
 }
 
 
@@ -130,17 +112,11 @@ def _extract_code_without_strings_or_comments(
         i += 1
 
     code = "".join(result).strip()
-    is_comment_only = len(code) == 0
-    return code, in_block_comment, is_comment_only
+    return code, in_block_comment, len(code) == 0
 
 
 def validate_indentation(source: str, filename: str = "<memory>") -> None:
-    """
-    Vérifie les règles strictes de mise en forme d'un fichier .realui :
-    - Aucune tabulation en début de ligne (espaces uniquement)
-    - Indentation exacte de 2 espaces par niveau d'imbrication
-    - Une seule instruction par ligne (pas de code après '{' ni avant '}')
-    """
+    """Vérifie l'indentation stricte (2 espaces par niveau, zéro tabulation)."""
     depth = 0
     in_block_comment = False
 
@@ -162,7 +138,6 @@ def validate_indentation(source: str, filename: str = "<memory>") -> None:
         code, in_block_comment, is_comment_only = _extract_code_without_strings_or_comments(
             raw_line, in_block_comment
         )
-
         if is_comment_only:
             continue
 
@@ -211,11 +186,10 @@ def _validate_prop_value(
     tag: str, key: str, value: Any, filename: str, line: int, col: int
 ) -> None:
     """Vérifie le type et la valeur autorisée d'un attribut de composant."""
-    # Les valeurs contenant une interpolation {var} seront résolues au rendu
     if _is_dynamic_expr(value):
         return
 
-    if key in ("hidden", "checked", "selected") and not isinstance(value, bool):
+    if key in ("hidden", "checked", "selected", "mono") and not isinstance(value, bool):
         raise RealUISyntaxError(
             f"L'attribut '{key}' attend un booléen (true ou false).",
             filename,
@@ -277,7 +251,6 @@ def _validate_node(
             node.col,
         )
 
-    # Validation dédiée aux directives dynamiques (@for / @if)
     if node.tag in ("@for", "@if"):
         last_child_line: int | None = None
         for child in node.children:
@@ -289,13 +262,8 @@ def _validate_node(
                     child.col,
                 )
             last_child_line = child.line
-            # On propage parent_tag pour préserver les contraintes (ex: @for dans select)
             _validate_node(
-                child,
-                doc,
-                seen_ids,
-                parent_tag=parent_tag,
-                parent_line=node.line,
+                child, doc, seen_ids, parent_tag=parent_tag, parent_line=node.line
             )
         return
 
@@ -415,11 +383,7 @@ def _validate_node(
             )
         last_child_line = child.line
         _validate_node(
-            child,
-            doc,
-            seen_ids,
-            parent_tag=node.tag,
-            parent_line=node.line,
+            child, doc, seen_ids, parent_tag=node.tag, parent_line=node.line
         )
 
 
@@ -434,6 +398,31 @@ def validate_document(doc: Document) -> None:
         if key == "mode" and str(val) not in THEME_MODES:
             raise RealUISyntaxError(
                 f"Mode de thème invalide : {val!r} (attendu : light, dark ou auto).",
+                doc.filename,
+                1,
+                1,
+            )
+        if key == "preset" and str(val) not in VALID_PRESETS:
+            choices = ", ".join(sorted(VALID_PRESETS))
+            raise RealUISyntaxError(
+                f"Preset visuel invalide : {val!r} (attendu : {choices}).",
+                doc.filename,
+                1,
+                1,
+            )
+        if key == "density" and str(val) not in VALID_DENSITIES:
+            choices = ", ".join(sorted(VALID_DENSITIES))
+            raise RealUISyntaxError(
+                f"Densité invalide : {val!r} (attendu : {choices}).",
+                doc.filename,
+                1,
+                1,
+            )
+        if key in ("font", "font_mono") and not is_valid_font_spec(val):
+            choices = ", ".join(sorted(VALID_FONT_NAMES))
+            raise RealUISyntaxError(
+                f"Police invalide pour '{key}' : {val!r} "
+                f"(intégrées : {choices} ou fichier local ./assets/...woff2).",
                 doc.filename,
                 1,
                 1,

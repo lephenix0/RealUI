@@ -110,6 +110,15 @@ async def clear_tasks(session: Session) -> None:
     await session.notify("Toutes les tâches ont été effacées.", tone="info")
     await ui.broadcast_render()
 
+@ui.action
+async def toggle_theme(session: Session) -> None:
+    """Bascule entre le mode sombre et le mode clair pour cet utilisateur."""
+    current = session.state.get("theme_mode", "light")
+    next_mode = "dark" if current != "dark" else "light"
+    await session.set_theme(next_mode)
+    label = "Mode sombre activé" if next_mode == "dark" else "Mode clair activé"
+    await session.notify(label, tone="info")
+
 
 if __name__ == "__main__":
     ui.run(reload=True)

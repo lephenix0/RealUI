@@ -1,0 +1,9 @@
+Real UI — Polices embarquées localement
+========================================
+
+Les fichiers .woff2 présents dans ce dossier sont redistribués sous licence
+SIL Open Font License 1.1 (OFL-1.1), libre pour tout usage open-source et commercial :
+
+- Inter (Rasmus Andersson) — SIL OFL 1.1
+- Roboto Flex (Google / Font Bureau) — SIL OFL 1.1
+- Cascadia Mono (Microsoft) — SIL OFL 1.1

@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 
 from watchfiles import awatch, watch
 
+from realui.design import resolve_theme_meta
 from realui.browser import DevBrowser
 from realui.compiler import compile_screen_fragment
 from realui.logger import log_error, log_hmr, log_server
@@ -72,6 +73,7 @@ def _kill_process_tree(process: subprocess.Popen[bytes]) -> None:
 
 
 async def push_ui_update(
+
     ui_file: Path,
     sessions: SessionManager,
     *,
@@ -89,6 +91,7 @@ async def push_ui_update(
     try:
         doc = parse_file(target, strict=True)
         default_screen = next(iter(doc.screens), None)
+        theme_meta = resolve_theme_meta(doc.theme, doc.theme)
         elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
 
         for session in sessions.all_sessions():
@@ -108,6 +111,7 @@ async def push_ui_update(
                         "type": "hmr_update",
                         "html": html_fragment,
                         "css": css_text,
+                        "theme": theme_meta,
                     }
                 )
             except Exception:

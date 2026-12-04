@@ -111,7 +111,18 @@ class Session:
                 "message": str(message),
                 "tone": tone,
             }
+        
         )
+
+    async def set_theme(self, mode: str) -> None:
+        """
+        Bascule dynamiquement le thème de cet utilisateur ('light', 'dark' ou 'auto')
+        et mémorise son choix dans le navigateur.
+        """
+        if mode not in ("light", "dark", "auto"):
+            raise ValueError("Mode de thème invalide : utilisez 'light', 'dark' ou 'auto'.")
+        self.state["theme_mode"] = mode
+        await self.send_json({"type": "set_theme", "mode": mode})
 
     async def get_value(self, target_id: str, timeout: float = 3.0) -> Any:
         """Lit la valeur d'un champ (bool pour checkbox, str pour input/select/textarea)."""
