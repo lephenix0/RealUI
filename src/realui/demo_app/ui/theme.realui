@@ -1,4 +1,4 @@
-// Thème global de la vitrine SaaS embarquée (`realui demo`)
+// Thème global du mini-gestionnaire de factures (`realui demo`)
 theme {
   preset: "linear"
   primary: "#6366F1"
@@ -8,9 +8,17 @@ theme {
   mode: "auto"
 }
 
-// Panneau partagé entre les écrans et onglets de la démo
+// Panneau principal partagé
 style panel {
   padding: "lg"
+  background: "surface"
+  border: true
+  rounded: "lg"
+}
+
+// Carte KPI compacte
+style kpi_card {
+  padding: "md"
   background: "surface"
   border: true
   rounded: "lg"

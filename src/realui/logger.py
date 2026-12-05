@@ -52,7 +52,7 @@ def log_shortcuts_help() -> None:
 
 
 def log_banner(version: str, url: str, target: str, dev_mode: bool, elapsed_ms: int) -> None:
-    """Affiche la bannière de démarrage style Vite/Svelte dans le terminal."""
+    """Affiche la bannière de démarrage dans le terminal."""
     mode_label = f"{GREEN}dev (Hot Reload actif){RESET}" if dev_mode else f"{BLUE}production{RESET}"
     print(f"\n  {BOLD}{CYAN}REAL UI v{version}{RESET}  {DIM}prêt en {elapsed_ms} ms{RESET}\n")
     print(f"  {GREEN}➜{RESET}  {BOLD}Local :{RESET}   {CYAN}{url}{RESET}")

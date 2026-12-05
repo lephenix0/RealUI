@@ -140,9 +140,12 @@ def setup_editor(
     ext_root = pkg_resources.files("realui").joinpath("editor_extension")
     rel_files = (
         ("package.json",),
+        ("extension.js",),
+        ("README.md",),
         ("language-configuration.json",),
         ("syntaxes", "realui.tmLanguage.json"),
         ("icons", "realui.svg"),
+        ("icons", "icon.png"),
     )
     payloads = {
         parts: ext_root.joinpath(*parts).read_bytes() for parts in rel_files

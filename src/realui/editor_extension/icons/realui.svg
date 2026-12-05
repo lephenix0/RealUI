@@ -1,40 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <!-- Dégradés officiels et masque central du logo Real UI -->
+  <!-- Dégradé officiel et masque central du logo Real UI (corolle centrée sans tige) -->
   <defs>
-    <linearGradient id="rui-flower-grad" x1="14" y1="8" x2="50" y2="40" gradientUnits="userSpaceOnUse">
+    <linearGradient id="rui-flower-grad" x1="7" y1="7" x2="57" y2="57" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#4285F4"/>
       <stop offset="36%" stop-color="#8B5CF6"/>
       <stop offset="70%" stop-color="#EC4899"/>
       <stop offset="100%" stop-color="#F59E0B"/>
     </linearGradient>
-    <linearGradient id="rui-stem-grad" x1="10" y1="42" x2="54" y2="57" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#06B6D4"/>
-      <stop offset="50%" stop-color="#4285F4"/>
-      <stop offset="100%" stop-color="#34A853"/>
-    </linearGradient>
     <mask id="rui-center-cutout">
       <rect width="64" height="64" fill="white"/>
-      <circle cx="32" cy="24" r="6.6" fill="black"/>
+      <circle cx="32" cy="32" r="9.4" fill="black"/>
     </mask>
   </defs>
 
-  <!-- Tige et deux feuilles symétriques en arc -->
-  <g fill="url(#rui-stem-grad)">
-    <rect x="29.7" y="38.5" width="4.6" height="18.5" rx="2.3"/>
-    <path d="M32 57C20 57 13 52 10 44C19 42 27 46 31 55Z"/>
-    <path d="M32 57C44 57 51 52 54 44C45 42 37 46 33 55Z"/>
-  </g>
-
-  <!-- Corolle à 8 pétales avec cœur ajouré -->
+  <!-- Corolle à 8 pétales centrée avec cœur ajouré -->
   <g fill="url(#rui-flower-grad)" mask="url(#rui-center-cutout)">
-    <circle cx="32" cy="24" r="11.5"/>
-    <circle cx="32" cy="12.5" r="6.2"/>
-    <circle cx="40.13" cy="15.87" r="6.2"/>
-    <circle cx="43.5" cy="24" r="6.2"/>
-    <circle cx="40.13" cy="32.13" r="6.2"/>
-    <circle cx="32" cy="35.5" r="6.2"/>
-    <circle cx="23.87" cy="32.13" r="6.2"/>
-    <circle cx="20.5" cy="24" r="6.2"/>
-    <circle cx="23.87" cy="15.87" r="6.2"/>
+    <circle cx="32" cy="32" r="16.2"/>
+    <circle cx="32" cy="15.8" r="8.8"/>
+    <circle cx="43.46" cy="20.54" r="8.8"/>
+    <circle cx="48.2" cy="32" r="8.8"/>
+    <circle cx="43.46" cy="43.46" r="8.8"/>
+    <circle cx="32" cy="48.2" r="8.8"/>
+    <circle cx="20.54" cy="43.46" r="8.8"/>
+    <circle cx="15.8" cy="32" r="8.8"/>
+    <circle cx="20.54" cy="20.54" r="8.8"/>
   </g>
 </svg>

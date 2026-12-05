@@ -1,0 +1,69 @@
+[build-system]
+requires = ["setuptools>=69.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "realui"
+version = "1.0.0"
+description = "A local-first, zero-NPM declarative UI framework for Python."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Hounvide Ulrich" },
+]
+keywords = [
+    "ui",
+    "web",
+    "framework",
+    "declarative",
+    "local-first",
+    "asgi",
+    "python",
+]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP :: Dynamic Content",
+    "Topic :: Software Development :: User Interfaces",
+]
+dependencies = [
+    "starlette>=0.40.0",
+    "uvicorn>=0.32.0",
+    "websockets>=12.0",
+    "watchfiles>=0.24.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/realui-dev/realui"
+Documentation = "https://github.com/realui-dev/realui#readme"
+Repository = "https://github.com/realui-dev/realui"
+Issues = "https://github.com/realui-dev/realui/issues"
+
+[project.scripts]
+realui = "realui.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+realui = [
+    "static/*",
+    "static/fonts/*",
+    "templates/init/*",
+    "templates/init/components/*",
+    "templates/init/screens/*",
+    "demo_app/ui/*",
+    "demo_app/ui/components/*",
+    "demo_app/ui/screens/*",
+    "editor_extension/*",
+    "editor_extension/icons/*",
+    "editor_extension/syntaxes/*",
+]

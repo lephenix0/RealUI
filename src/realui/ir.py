@@ -9,7 +9,7 @@ from realui.design import resolve_theme_meta
 from realui.parser import Document, Node
 from realui.project import ComponentDef, RealUIProject
 
-# Version du contrat JSON IR (partagée entre Web, Desktop, Flutter/Dart et Swift/SwiftUI)
+# Version du contrat JSON IR (partagée entre moteurs de rendu Web et natifs)
 IR_SCHEMA_VERSION = "1.0"
 
 # Expression régulière pour les interpolations {variable} ou {item.champ}
@@ -30,6 +30,7 @@ _BOOL_PROP_NAMES: tuple[str, ...] = (
     "mono",
     "required",
     "disabled",
+    "copyable",
 )
 
 # Clés de mise en forme extraites dans le dictionnaire `style` résolu de chaque nœud
@@ -53,7 +54,7 @@ STYLE_PROP_KEYS: set[str] = {
 class UINode:
     """
     Nœud d'interface abstrait et agnostique de la plateforme.
-    Peut être rendu en HTML/CSS, en Widgets Flutter/Dart ou en Views SwiftUI.
+    Peut être rendu par tout moteur Web ou natif.
     """
 
     type: str
@@ -64,7 +65,7 @@ class UINode:
     children: list[UINode] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        """Sérialise le nœud dans un format JSON strict (compatible Swift Codable & Dart)."""
+        """Sérialise le nœud dans un format JSON strict et agnostique."""
         return {
             "type": self.type,
             "id": self.id,
@@ -195,7 +196,7 @@ def _resolve_node_style(
 ) -> dict[str, Any]:
     """
     Fusionne les blocs `style` référencés via `apply` avec les tokens locaux du nœud.
-    Permet aux futurs renderers natifs (SwiftUI, Flutter) de styler sans parser de CSS.
+    Permet aux renderers natifs de styler directement sans parser de CSS.
     """
     merged: dict[str, Any] = {}
     apply_names = str(props.get("apply", "")).split()
@@ -393,6 +394,14 @@ def _evaluate_single_node(
     elif node.tag == "checkbox" or node.tag == "switch":
         props.setdefault("checked", False)
         props.setdefault("disabled", False)
+    elif node.tag == "code":
+        props["copyable"] = (
+            _resolve_bool_prop(node.props["copyable"], ctx)
+            if "copyable" in node.props
+            else True
+        )
+        props["language"] = str(props.get("language", "")).strip()
+        props["title"] = str(props.get("title", "")).strip()
     elif node.tag == "option":
         label = resolved_text or ""
         opt_value = str(props.get("value", label))

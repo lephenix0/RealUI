@@ -65,7 +65,7 @@
       "patterns": [
         {
           "name": "support.function.component.realui",
-          "match": "^\\s*\\b(title|text|label|badge|input|textarea|option|checkbox|switch|button|icon|nav_item|col|cell|table_empty)\\b"
+          "match": "^\\s*\\b(title|text|label|badge|input|textarea|option|checkbox|switch|button|icon|code|nav_item|col|cell|table_empty)\\b"
         }
       ]
     },

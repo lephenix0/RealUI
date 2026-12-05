@@ -254,6 +254,7 @@
     }
 
     if (msg.type === "render") {
+      if (msg.theme) applyThemeMeta(msg.theme);
       renderScreen(msg.html, msg.css);
       return;
     }
@@ -504,6 +505,41 @@
     const modalCloseBtn = event.target.closest("[data-rui-modal-close]");
     if (modalCloseBtn && !modalCloseBtn.dataset.action) {
       closeModalBackdrop(modalCloseBtn.closest("[data-rui-modal]"));
+      return;
+    }
+
+    // Copie d'un bloc `code` dans le presse-papiers sans violation CSP
+    const copyCodeBtn = event.target.closest('[data-rui-copy-code="1"]');
+    if (copyCodeBtn) {
+      const block = copyCodeBtn.closest(".rui-code-block");
+      const codeEl = block ? block.querySelector("code") : null;
+      const codeText = codeEl ? codeEl.textContent || "" : "";
+      const markCopied = () => {
+        copyCodeBtn.textContent = "Copié";
+        copyCodeBtn.classList.add("is-copied");
+        setTimeout(() => {
+          copyCodeBtn.textContent = "Copier";
+          copyCodeBtn.classList.remove("is-copied");
+        }, 1500);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(codeText).then(markCopied).catch(() => {});
+      } else {
+        const tmp = document.createElement("textarea");
+        tmp.value = codeText;
+        tmp.setAttribute("readonly", "");
+        tmp.style.position = "fixed";
+        tmp.style.opacity = "0";
+        document.body.appendChild(tmp);
+        tmp.select();
+        try {
+          document.execCommand("copy");
+          markCopied();
+        } catch {
+          /* ignore si le presse-papiers est bloqué */
+        }
+        tmp.remove();
+      }
       return;
     }
 

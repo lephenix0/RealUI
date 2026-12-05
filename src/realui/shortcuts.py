@@ -85,12 +85,7 @@ class TerminalShortcuts:
 
     def _handle_key(self, key: str) -> None:
         """Exécute l'action associée à la touche pressée."""
-        if key == "o":
-            log_info(f"Ouverture du navigateur sur {self.url}")
-            if self._on_open_browser is not None:
-                self._on_open_browser()
-            else:
-                webbrowser.open(self.url)
+        if key == "r":
             self._on_reload_ui()
         elif key in ("f", "F"):
             self._on_format_ui()
@@ -102,7 +97,10 @@ class TerminalShortcuts:
                 self._on_reload_ui()
         elif key == "o":
             log_info(f"Ouverture du navigateur sur {self.url}")
-            webbrowser.open(self.url)
+            if self._on_open_browser is not None:
+                self._on_open_browser()
+            else:
+                webbrowser.open(self.url)
         elif key == "c":
             clear_terminal()
             log_shortcuts_hint()

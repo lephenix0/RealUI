@@ -1,0 +1,13 @@
+// Modale d'inspection pédagogique ouverte par le bouton « Voir le code »
+component code_modal {
+  modal id="code_inspector_modal" open="{show_code_modal}" title="Inspecteur — {code_screen_title}" size="lg" close_action="demo.close_code" {
+    tabs id="code_inspector_tabs" active="decl" variant="underline" {
+      tab id="decl" label="Déclaration .realui" icon="file" {
+        code "{code_decl_source}" title="{code_decl_file}" language="realui" copyable=true
+      }
+      tab id="logic" label="Réaction / Action" icon="layers" {
+        code "{code_action_source}" title="{code_action_title}" language="python" copyable=true
+      }
+    }
+  }
+}

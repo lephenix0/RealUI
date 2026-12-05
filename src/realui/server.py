@@ -91,7 +91,7 @@ def create_asgi_app(
 ) -> Starlette:
     """
     Construit l'application ASGI Starlette prête pour le mode autonome
-    ou le montage dans un backend existant (FastAPI, Starlette, Django ASGI).
+    ou le montage dans un serveur ASGI existant.
     Supporte aussi bien un fichier `.realui` unique qu'un dossier modulaire `ui/`.
     """
     cached_doc: RealUIProject | None = None
@@ -148,15 +148,22 @@ def create_asgi_app(
     @asynccontextmanager
     async def lifespan(_app: Starlette):
         """Démarre la surveillance `.realui` en mode dev et le nettoyage périodique des sessions."""
+        _app.state.loop = asyncio.get_running_loop()
         watcher_task: asyncio.Task[None] | None = None
         cleanup_task = asyncio.create_task(_periodic_session_cleanup())
         if dev_mode:
             watcher_task = asyncio.create_task(
-                watch_ui_file(ui_file, sessions, shared_state=state_store)
+                watch_ui_file(
+                    ui_file,
+                    sessions,
+                    shared_state=state_store,
+                    theme_overrides=overrides,
+                )
             )
         try:
             yield
         finally:
+            _app.state.loop = None
             cleanup_task.cancel()
             try:
                 await cleanup_task
@@ -612,14 +619,21 @@ def create_asgi_app(
                 task.cancel()
             sessions.detach(session, websocket=websocket)
 
-    async def trigger_hmr(_request: Request) -> Response:
-        """Force une recompilation instantanée (déclenché par la touche 'r')."""
-        await push_ui_update(
+    async def _perform_hmr_reload(reason: str = "rechargé manuellement (r)") -> bool:
+        """Invalide le cache projet et pousse une recompilation `.realui` aux sessions."""
+        nonlocal cached_doc
+        cached_doc = None
+        return await push_ui_update(
             ui_file,
             sessions,
             shared_state=state_store,
-            reason="rechargé manuellement (r)",
+            theme_overrides=overrides,
+            reason=reason,
         )
+
+    async def trigger_hmr(_request: Request) -> Response:
+        """Force une recompilation instantanée (déclenché par la touche 'r')."""
+        await _perform_hmr_reload("rechargé manuellement (r)")
         return Response(status_code=204)
 
     async def trigger_fmt(_request: Request) -> Response:
@@ -663,8 +677,32 @@ def create_asgi_app(
         routes.append(Route("/_realui/fmt-trigger", trigger_fmt, methods=["POST"]))
         routes.append(Route("/_realui/shutdown", trigger_shutdown, methods=["POST"]))
 
-    return Starlette(
+    app = Starlette(
         debug=dev_mode,
         lifespan=lifespan,
         routes=routes,
     )
+
+    def reload_ui_threadsafe() -> bool:
+        """
+        Déclenche un rechargement `.realui` thread-safe depuis un thread annexe
+        (notamment lors de l'appui sur la touche `r` dans le terminal).
+        Retourne True si la compilation a réussi, False sinon.
+        """
+        loop = getattr(app.state, "loop", None)
+        if loop is None or loop.is_closed() or not loop.is_running():
+            return False
+        future = asyncio.run_coroutine_threadsafe(
+            _perform_hmr_reload("rechargé manuellement (r)"),
+            loop,
+        )
+        try:
+            had_error = future.result(timeout=5.0)
+            return not had_error
+        except Exception as exc:
+            log_error(f"Échec du rechargement manuel : {exc}")
+            return False
+
+    app.state.loop = None
+    app.state.reload_ui_threadsafe = reload_ui_threadsafe
+    return app

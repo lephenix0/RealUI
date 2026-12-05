@@ -48,7 +48,7 @@ def _find_chromium_executable() -> str | None:
 
 class DevBrowser:
     """
-    Lance une instance isolée du navigateur (façon Flutter) afin de pouvoir
+    Lance une instance isolée du navigateur afin de pouvoir
     la fermer instantanément et proprement lorsque l'utilisateur appuie sur 'q'.
     """
 

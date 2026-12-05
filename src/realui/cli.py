@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import os
 import sys
 from pathlib import Path
 
+from realui import __version__
 from realui.demo import create_demo_app
 from realui.design import VALID_PRESETS
 from realui.formatter import format_file
@@ -26,6 +28,13 @@ def _collect_realui_files(target: Path) -> list[Path]:
 def _build_parser() -> argparse.ArgumentParser:
     """Construit l'analyseur d'arguments officiel de la CLI Real UI."""
     parser = argparse.ArgumentParser(prog="realui", description="Real UI CLI")
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"realui {__version__}",
+        help="Affiche la version installée de Real UI",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     # 1. Commande : realui init [dossier]
@@ -91,7 +100,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # 4. Commande : realui setup-editor
     editor_cmd = subparsers.add_parser(
         "setup-editor",
-        help="Installe automatiquement l'extension de coloration .realui dans VS Code / Antigravity",
+        help="Installe automatiquement la coloration syntaxique et l'icône .realui dans votre éditeur",
     )
     editor_cmd.add_argument(
         "--editor",
@@ -203,7 +212,7 @@ def _cmd_demo(args: argparse.Namespace) -> None:
 
 
 def _cmd_setup_editor(args: argparse.Namespace) -> None:
-    """Installe l'extension `.realui` dans VS Code et/ou Antigravity."""
+    """Installe l'extension de coloration syntaxique `.realui` dans les éditeurs détectés."""
     installed = setup_editor(editor=args.editor)
     if not installed:
         log_warn("Aucun répertoire d'éditeur détecté automatiquement.")
@@ -327,7 +336,11 @@ def main(argv: list[str] | None = None) -> None:
         "fmt": _cmd_fmt,
         "check": _cmd_check,
     }
-    handlers[args.command](args)
+    try:
+        handlers[args.command](args)
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        log_info("Serveur arrêté.")
+        sys.exit(0)
 
 
 if __name__ == "__main__":

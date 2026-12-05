@@ -7,6 +7,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 from watchfiles import awatch, watch
@@ -14,7 +15,7 @@ from watchfiles import awatch, watch
 from realui.browser import DevBrowser
 from realui.compiler import compile_screen_fragment
 from realui.design import resolve_theme_meta
-from realui.logger import log_error, log_hmr, log_server
+from realui.logger import log_error, log_hmr, log_info, log_server
 from realui.parser import RealUISyntaxError
 from realui.project import load_project
 from realui.session import SessionManager
@@ -80,6 +81,7 @@ async def push_ui_update(
     sessions: SessionManager,
     *,
     shared_state: dict[str, object] | None = None,
+    theme_overrides: dict[str, Any] | None = None,
     reason: str = "mis à jour",
     last_had_error: bool = False,
 ) -> bool:
@@ -93,6 +95,8 @@ async def push_ui_update(
     base_state = shared_state or {}
     try:
         doc = load_project(target)
+        if theme_overrides:
+            doc.theme = {**doc.theme, **theme_overrides}
 
         # Erreur globale bloquante (ex: `theme.realui` invalide) -> affiche l'overlay en dev
         if doc.global_errors:
@@ -122,6 +126,7 @@ async def push_ui_update(
         theme_meta = resolve_theme_meta(doc.theme)
         elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
 
+        notified = 0
         for session in sessions.all_sessions():
             screen_name = (
                 session.current_screen
@@ -142,13 +147,19 @@ async def push_ui_update(
                         "theme": theme_meta,
                     }
                 )
+                notified += 1
             except Exception:
                 sessions.detach(session)
 
+        client_info = (
+            f"{notified} client(s) notifié(s)"
+            if notified > 0
+            else "aucun navigateur connecté"
+        )
         if last_had_error:
-            log_hmr(f"{target.name} corrigé et rechargé ({elapsed_ms} ms)")
+            log_hmr(f"{target.name} corrigé et rechargé ({client_info}, {elapsed_ms} ms)")
         else:
-            log_hmr(f"{target.name} {reason} ({elapsed_ms} ms)")
+            log_hmr(f"{target.name} {reason} ({client_info}, {elapsed_ms} ms)")
         return False
 
     except RealUISyntaxError as err:
@@ -179,6 +190,7 @@ async def watch_ui_file(
     ui_file: Path,
     sessions: SessionManager,
     shared_state: dict[str, object] | None = None,
+    theme_overrides: dict[str, Any] | None = None,
 ) -> None:
     """
     Surveille en arrière-plan un fichier `.realui` unique ou l'arborescence complète
@@ -203,6 +215,7 @@ async def watch_ui_file(
             target,
             sessions,
             shared_state=shared_state,
+            theme_overrides=theme_overrides,
             reason="mis à jour",
             last_had_error=last_had_error,
         )
@@ -301,7 +314,8 @@ def run_with_python_reloader(
             changed_label = ", ".join(sorted(set(py_changes)))
             _restart_worker(f"{changed_label} modifié — redémarrage en cours...")
     except KeyboardInterrupt:
-        pass
+        stop_event.set()
+        log_info("Serveur arrêté.")
     finally:
         shortcuts.stop()
         browser.close()

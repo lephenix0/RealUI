@@ -1,0 +1,40 @@
+// Écran 2 : Création de facture avec formulaire complet et validation inline
+screen create {
+  shell {
+    use "app_sidebar" is_dashboard="false" is_create="true" is_clients="false" is_settings="false"
+    column {
+      header align="between" {
+        row {
+          icon "plus" size=20
+          title "Nouvelle facture" size="lg" weight="bold"
+        }
+        row {
+          button "Voir le code" action="demo.open_code" arg="create" variant="secondary"
+          button "Retour" navigate="dashboard" variant="secondary"
+        }
+      }
+
+      body layout="column" gap=4 padding="lg" {
+        card apply="panel" {
+          form id="invoice_form" action="demo.create_invoice" {
+            input id="client" label="Client" placeholder="Ex: Atelier Nord" value="{form.client}" required=true error="{errors.client}"
+            input id="amount" type="number" label="Montant (€)" placeholder="Ex: 480" value="{form.amount}" required=true error="{errors.amount}"
+            select id="status" label="Statut initial" value="{form.status}" error="{errors.status}" {
+              option "En attente" value="pending"
+              option "Payée" value="paid"
+            }
+            textarea id="notes" label="Notes" placeholder="Détails de la prestation..." rows=3 value="{form.notes}"
+            checkbox "Envoyer le reçu par email" id="send_email" checked="{form.send_email}"
+            switch "Activer les rappels automatiques" id="auto_remind" checked="{form.auto_remind}"
+            row align="end" {
+              button "Annuler" navigate="dashboard" variant="secondary"
+              button "Créer la facture" type="submit" variant="primary"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  use "code_modal"
+}

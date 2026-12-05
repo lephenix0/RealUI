@@ -1,7 +1,7 @@
-// Écran principal de la démo embarquée : shell, sidebar, tabs, table, aperçu .realui et modale
+// Écran 1 : Tableau de bord des factures (KPI, onglets de filtrage, tableau, modale de suppression)
 screen dashboard {
   shell {
-    use "app_sidebar" is_dashboard="true" is_settings="false"
+    use "app_sidebar" is_dashboard="true" is_create="false" is_clients="false" is_settings="false"
     column {
       header align="between" {
         row {
@@ -9,16 +9,32 @@ screen dashboard {
           title "Commandes & Facturation" size="lg" weight="bold"
         }
         row {
-          button "Ajouter une commande" action="orders.add_sample" variant="primary"
+          button "Voir le code" action="demo.open_code" arg="dashboard" variant="secondary"
+          button "Nouvelle facture" navigate="create" variant="primary"
           button "Thème" action="toggle_theme" variant="secondary"
         }
       }
 
       body layout="column" gap=4 padding="lg" {
-        tabs id="demo_tabs" active="{active_tab}" action="orders.switch_tab" variant="underline" {
-          tab id="overview" label="Vue d'ensemble" badge="{orders_count}" icon="file" {
+        row gap=4 {
+          card apply="kpi_card" {
+            text "Total facturé" tone="muted" size="sm"
+            title "{kpi_total_amount}" size="xl" weight="bold" mono=true
+          }
+          card apply="kpi_card" {
+            text "Payées" tone="muted" size="sm"
+            title "{kpi_paid_count}" size="xl" weight="bold" mono=true
+          }
+          card apply="kpi_card" {
+            text "En attente" tone="muted" size="sm"
+            title "{kpi_pending_count}" size="xl" weight="bold" mono=true
+          }
+        }
+
+        tabs id="invoice_tabs" active="{active_tab}" action="demo.filter_status" variant="underline" {
+          tab id="all" label="Toutes" badge="{invoices_count}" {
             card apply="panel" {
-              table id="demo_orders_table" striped=true hover=true {
+              table id="invoices_table_all" striped=true hover=true {
                 columns {
                   col "Référence" width="sm"
                   col "Client"
@@ -26,19 +42,19 @@ screen dashboard {
                   col "Statut" align="center"
                   col "Actions" align="right"
                 }
-                @if empty(orders) {
-                  table_empty "Aucune commande enregistrée pour le moment."
+                @if empty(invoices) {
+                  table_empty "Aucune facture enregistrée."
                 }
-                @for item in orders {
+                @for inv in invoices {
                   table_row {
-                    cell "{item.ref}" weight="medium"
-                    cell "{item.client}"
-                    cell "{item.amount}" align="right"
+                    cell "{inv.ref}" weight="medium"
+                    cell "{inv.client}"
+                    cell "{inv.amount_label}" align="right"
                     cell align="center" {
-                      badge "{item.status}" variant="{item.variant}"
+                      badge "{inv.status_label}" variant="{inv.variant}"
                     }
                     cell align="right" {
-                      button "Supprimer" action="orders.ask_delete" arg="{item.id}" variant="danger"
+                      button "Supprimer" action="demo.ask_delete" arg="{inv.id}" variant="danger"
                     }
                   }
                 }
@@ -46,17 +62,55 @@ screen dashboard {
             }
           }
 
-          tab id="activity" label="Activité récente" icon="bell" {
+          tab id="paid" label="Payées" badge="{kpi_paid_count}" {
             card apply="panel" {
-              title "Journal d'activité" size="md" weight="bold"
-              text "{last_activity}" tone="muted" size="sm"
+              table id="invoices_table_paid" striped=true hover=true {
+                columns {
+                  col "Référence" width="sm"
+                  col "Client"
+                  col "Montant" align="right"
+                  col "Statut" align="center"
+                }
+                @if empty(paid_invoices) {
+                  table_empty "Aucune facture payée."
+                }
+                @for inv in paid_invoices {
+                  table_row {
+                    cell "{inv.ref}" weight="medium"
+                    cell "{inv.client}"
+                    cell "{inv.amount_label}" align="right"
+                    cell align="center" {
+                      badge "{inv.status_label}" variant="{inv.variant}"
+                    }
+                  }
+                }
+              }
             }
           }
 
-          tab id="code" label="Code .realui" icon="folder" {
+          tab id="pending" label="En attente" badge="{kpi_pending_count}" {
             card apply="panel" {
-              title "Extrait déclaratif Real UI" size="md" weight="bold"
-              text "{code_preview}" mono=true size="sm" tone="muted"
+              table id="invoices_table_pending" striped=true hover=true {
+                columns {
+                  col "Référence" width="sm"
+                  col "Client"
+                  col "Montant" align="right"
+                  col "Statut" align="center"
+                }
+                @if empty(pending_invoices) {
+                  table_empty "Aucune facture en attente."
+                }
+                @for inv in pending_invoices {
+                  table_row {
+                    cell "{inv.ref}" weight="medium"
+                    cell "{inv.client}"
+                    cell "{inv.amount_label}" align="right"
+                    cell align="center" {
+                      badge "{inv.status_label}" variant="{inv.variant}"
+                    }
+                  }
+                }
+              }
             }
           }
         }
@@ -64,12 +118,14 @@ screen dashboard {
     }
   }
 
-  // Modale de confirmation contrôlée par l'état de session
-  modal id="delete_modal" open="{show_delete_modal}" title="Confirmer la suppression" size="sm" close_action="orders.close_modal" {
-    text "Voulez-vous vraiment supprimer la commande {pending_delete_ref} ?" tone="muted" size="sm"
+  // Modale de confirmation de suppression
+  modal id="delete_modal" open="{show_delete_modal}" title="Confirmer la suppression" size="sm" close_action="demo.close_modal" {
+    text "Voulez-vous vraiment supprimer la facture {pending_delete_ref} ?" tone="muted" size="sm"
     row align="end" {
-      button "Annuler" action="orders.close_modal" variant="secondary"
-      button "Confirmer" action="orders.confirm_delete" variant="danger"
+      button "Annuler" action="demo.close_modal" variant="secondary"
+      button "Confirmer" action="demo.confirm_delete" variant="danger"
     }
   }
+
+  use "code_modal"
 }

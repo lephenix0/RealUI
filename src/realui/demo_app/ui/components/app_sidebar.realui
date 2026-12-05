@@ -1,7 +1,9 @@
-// Barre latérale de la vitrine SaaS embarquée
+// Barre latérale partagée entre les 4 écrans de la démo
 component app_sidebar {
-  sidebar title="Real UI Démo" subtitle="Vitrine SaaS locale" width="md" collapsible=true {
-    nav_item "Tableau de bord" icon="home" navigate="dashboard" badge="{orders_count}" active="{is_dashboard}"
+  sidebar title="Real UI" subtitle="Gestion de factures" width="md" collapsible=true {
+    nav_item "Factures" icon="file" navigate="dashboard" badge="{invoices_count}" active="{is_dashboard}"
+    nav_item "Nouvelle facture" icon="plus" navigate="create" active="{is_create}"
+    nav_item "Clients" icon="users" navigate="clients" badge="{clients_count}" active="{is_clients}"
     nav_item "Paramètres" icon="settings" navigate="settings" active="{is_settings}"
   }
 }

@@ -42,6 +42,7 @@ COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
     "switch": (False, {"checked", "action", "disabled"}),
     "button": (False, {"action", "variant", "navigate", "arg", "type", "disabled"}),
     "icon": (False, {"size"}),
+    "code": (False, {"title", "language", "copyable"}),
     "use": (False, set()),
     # Formulaires groupés
     "form": (True, {"action"}),
@@ -76,6 +77,7 @@ BOOL_PROPS: set[str] = {
     "open",
     "required",
     "disabled",
+    "copyable",
 }
 
 ENUM_VALUES: dict[str, set[str]] = {
@@ -234,7 +236,12 @@ def _validate_prop_value(
     if _is_dynamic_expr(value):
         return
 
-    if key in BOOL_PROPS and not isinstance(value, bool):
+    # L'attribut `active` sur `tabs` désigne un identifiant d'onglet texte (pas un booléen)
+    if (
+        key in BOOL_PROPS
+        and not (tag == "tabs" and key == "active")
+        and not isinstance(value, bool)
+    ):
         raise RealUISyntaxError(
             f"L'attribut '{key}' attend un booléen (true ou false).",
             filename,

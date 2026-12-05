@@ -1,0 +1,60 @@
+// Écran 3 : Répertoire clients avec recherche et ajout rapide
+screen clients {
+  shell {
+    use "app_sidebar" is_dashboard="false" is_create="false" is_clients="true" is_settings="false"
+    column {
+      header align="between" {
+        row {
+          icon "users" size=20
+          title "Répertoire clients" size="lg" weight="bold"
+        }
+        row {
+          button "Voir le code" action="demo.open_code" arg="clients" variant="secondary"
+          button "Thème" action="toggle_theme" variant="secondary"
+        }
+      }
+
+      body layout="column" gap=4 padding="lg" {
+        card apply="panel" {
+          form id="client_search_form" action="demo.search_clients" {
+            row align="between" {
+              input id="client_query" placeholder="Rechercher un client par nom ou email..." value="{client_query}"
+              button "Filtrer" type="submit" variant="secondary"
+            }
+          }
+
+          table id="clients_table" striped=true hover=true {
+            columns {
+              col "Nom"
+              col "Email"
+              col "Ville" align="right"
+            }
+            @if empty(filtered_clients) {
+              table_empty "Aucun client ne correspond à votre recherche."
+            }
+            @for cl in filtered_clients {
+              table_row {
+                cell "{cl.name}" weight="medium"
+                cell "{cl.email}" tone="muted"
+                cell "{cl.city}" align="right"
+              }
+            }
+          }
+        }
+
+        card apply="panel" {
+          title "Ajout rapide d'un client" size="md" weight="bold"
+          form id="quick_client_form" action="demo.add_client" {
+            input id="new_client_name" label="Nom" placeholder="Ex: Maison Claire" value="{client_form.name}" required=true error="{client_errors.name}"
+            input id="new_client_email" type="email" label="Email" placeholder="contact@exemple.fr" value="{client_form.email}" required=true error="{client_errors.email}"
+            row align="end" {
+              button "Ajouter le client" type="submit" variant="primary"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  use "code_modal"
+}

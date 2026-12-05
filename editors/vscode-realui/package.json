@@ -1,15 +1,36 @@
 {
   "name": "realui-language",
   "displayName": "Real UI Language",
-  "description": "Coloration syntaxique et icone officielle pour les fichiers .realui",
+  "description": "Syntax highlighting and official icon for .realui files",
   "version": "1.0.0",
   "publisher": "realui",
+  "license": "Apache-2.0",
+  "icon": "icons/icon.png",
+  "keywords": ["realui", "ui", "declarative", "python", "syntax"],
   "engines": {
     "vscode": "^1.75.0"
   },
   "categories": ["Programming Languages"],
-  "icon": "icons/realui.svg",
+  "main": "./extension.js",
+  "activationEvents": [
+    "onLanguage:realui"
+  ],
   "contributes": {
+    "configuration": {
+      "title": "Real UI",
+      "properties": {
+        "realui.showClosingLabels": {
+          "type": "boolean",
+          "default": true,
+          "description": "Afficher les labels fantômes de fermeture de bloc (ex: // shell, // form #id)."
+        },
+        "realui.showActionHints": {
+          "type": "boolean",
+          "default": true,
+          "description": "Afficher les flèches d'indication pour navigate, action et use."
+        }
+      }
+    },
     "languages": [
       {
         "id": "realui",

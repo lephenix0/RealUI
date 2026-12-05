@@ -193,6 +193,38 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
             preset=preset,
         )
 
+    if node.type == "code":
+        # Bloc de code source avec bouton « Copier » CSP-safe
+        lang = str(props.get("language", "")).strip()
+        title_str = str(props.get("title", "")).strip()
+        header_title = title_str or lang or "code"
+        cls, inline = _build_classes_and_inline_style(
+            "rui-code-block", node.type, props
+        )
+        code_attrs: list[str] = []
+        if node.id is not None:
+            code_attrs.append(f'id="{_esc(node.id)}"')
+        code_attrs.append(f'class="{cls}"')
+        if inline:
+            code_attrs.append(f'style="{inline}"')
+        if lang:
+            code_attrs.append(f'data-language="{_esc(lang)}"')
+
+        copy_btn = (
+            '<button type="button" class="rui-code-copy" data-rui-copy-code="1">Copier</button>'
+            if props.get("copyable", True) is True
+            else ""
+        )
+        return (
+            f'<div {" ".join(code_attrs)}>'
+            '<div class="rui-code-header">'
+            f'<span class="rui-code-title">{_esc(header_title)}</span>'
+            f"{copy_btn}"
+            "</div>"
+            f'<pre class="rui-code-pre"><code>{_esc(text or "")}</code></pre>'
+            "</div>"
+        )
+
     attrs: list[str] = []
     if node.id is not None and node.type not in ("checkbox", "switch"):
         attrs.append(f'id="{_esc(node.id)}"')

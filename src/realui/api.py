@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
 import threading
@@ -12,7 +13,7 @@ from typing import Any
 import uvicorn
 from starlette.applications import Starlette
 
-from realui.logger import log_banner
+from realui.logger import log_banner, log_info
 from realui.reloader import run_with_python_reloader
 from realui.router import Router
 from realui.security import SecurityConfig, normalize_guards
@@ -216,7 +217,7 @@ class RealUI:
     @property
     def asgi_app(self) -> Any:
         """
-        Expose l'application ASGI pour l'intégrer dans FastAPI, Starlette ou Django.
+        Expose l'application ASGI pour l'intégrer dans n'importe quel serveur ou routeur ASGI.
         Supporte à la fois `app.mount("/admin", ui.asgi_app())` (avec `dev_mode=False` par défaut)
         et l'accès direct `ui.asgi_app`.
         """
@@ -307,9 +308,14 @@ class RealUI:
                     browser.close()
                     server.should_exit = True
 
+                reload_callback = getattr(
+                    app.state,
+                    "reload_ui_threadsafe",
+                    lambda: trigger_http_hmr(url),
+                )
                 shortcuts = TerminalShortcuts(
                     url=url,
-                    on_reload_ui=lambda: trigger_http_hmr(url),
+                    on_reload_ui=reload_callback,
                     on_format_ui=lambda: trigger_http_fmt(url),
                     on_restart_server=None,
                     on_open_browser=lambda: browser.open(url),
@@ -319,6 +325,8 @@ class RealUI:
 
         try:
             server.run()
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            log_info("Serveur arrêté.")
         finally:
             if shortcuts is not None:
                 shortcuts.stop()
