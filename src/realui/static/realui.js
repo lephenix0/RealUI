@@ -414,8 +414,94 @@
     return false;
   }
 
-  // Délégation globale des clics : actions Python et navigation
+  /** Ferme ou bascule le tiroir de barre latérale sur écran mobile. */
+  function setSidebarMobileOpen(isOpen) {
+    const sidebar = document.querySelector("[data-rui-sidebar]");
+    const backdrop = document.querySelector("[data-rui-sidebar-backdrop]");
+    if (sidebar) sidebar.classList.toggle("is-open", isOpen);
+    if (backdrop) backdrop.classList.toggle("is-open", isOpen);
+  }
+
+  /** Ferme une modale via l'action serveur si connectée, ou localement en repli. */
+  function closeModalBackdrop(backdrop) {
+    if (!backdrop) return;
+    const closeAction = backdrop.dataset.modalCloseAction;
+    if (closeAction && socket && socket.readyState === WebSocket.OPEN) {
+      sendJson({
+        type: "event",
+        event: "click",
+        action: closeAction,
+        target: backdrop.dataset.ruiModal || "",
+        arg: "",
+      });
+      return;
+    }
+    backdrop.remove();
+  }
+
+  // Délégation globale des clics : sidebar mobile, onglets, modales, actions et navigation
   document.addEventListener("click", (event) => {
+    const sidebarToggle = event.target.closest("[data-rui-sidebar-toggle]");
+    if (sidebarToggle) {
+      const sidebar = document.querySelector("[data-rui-sidebar]");
+      const nextOpen = !(sidebar && sidebar.classList.contains("is-open"));
+      setSidebarMobileOpen(nextOpen);
+      return;
+    }
+
+    if (event.target.matches("[data-rui-sidebar-backdrop]")) {
+      setSidebarMobileOpen(false);
+      return;
+    }
+
+    // Bascule instantanée des onglets côté client + notification serveur optionnelle
+    const tabTrigger = event.target.closest("[data-rui-tab-trigger]");
+    if (tabTrigger) {
+      const tabsContainer = tabTrigger.closest("[data-rui-tabs]");
+      const tabId = tabTrigger.dataset.ruiTabTrigger || "";
+      if (tabsContainer && tabId) {
+        const tablist = tabsContainer.querySelector(":scope > .rui-tablist");
+        const panelsWrap = tabsContainer.querySelector(":scope > .rui-tab-panels");
+        if (tablist) {
+          tablist.querySelectorAll(":scope > [data-rui-tab-trigger]").forEach((btn) => {
+            const active = btn.dataset.ruiTabTrigger === tabId;
+            btn.classList.toggle("is-active", active);
+            btn.setAttribute("aria-selected", active ? "true" : "false");
+          });
+        }
+        if (panelsWrap) {
+          panelsWrap.querySelectorAll(":scope > [data-rui-tab-panel]").forEach((panel) => {
+            const active = panel.dataset.ruiTabPanel === tabId;
+            panel.classList.toggle("rui-hidden", !active);
+          });
+        }
+        const tabsAction = tabsContainer.dataset.tabsAction;
+        if (tabsAction && socket && socket.readyState === WebSocket.OPEN) {
+          sendJson({
+            type: "event",
+            event: "click",
+            action: tabsAction,
+            target: tabsContainer.id || "",
+            arg: tabId,
+          });
+        }
+      }
+      return;
+    }
+
+    // Fermeture d'une modale par clic direct sur le fond sombre
+    if (event.target.matches("[data-rui-modal]")) {
+      closeModalBackdrop(event.target);
+      return;
+    }
+
+    // Fermeture d'une modale par son bouton croix lorsque hors-ligne ou sans action serveur
+    const modalCloseBtn = event.target.closest("[data-rui-modal-close]");
+    if (modalCloseBtn && !modalCloseBtn.dataset.action) {
+      closeModalBackdrop(modalCloseBtn.closest("[data-rui-modal]"));
+      return;
+    }
+
     const actionEl = event.target.closest("[data-action]");
     if (actionEl) {
       if (!ensureConnectedForInteraction()) return;
@@ -431,6 +517,7 @@
 
     const navEl = event.target.closest("[data-navigate]");
     if (navEl) {
+      setSidebarMobileOpen(false);
       if (!ensureConnectedForInteraction()) return;
       sendJson({
         type: "navigate",
@@ -438,6 +525,14 @@
         push_history: true,
       });
     }
+  });
+
+  // Fermeture de la modale active avec la touche Échap (Escape)
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    const modals = document.querySelectorAll("[data-rui-modal]:not(.rui-hidden)");
+    if (!modals.length) return;
+    closeModalBackdrop(modals[modals.length - 1]);
   });
 
   window.addEventListener("offline", () => {

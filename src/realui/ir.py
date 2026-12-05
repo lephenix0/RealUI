@@ -14,6 +14,21 @@ IR_SCHEMA_VERSION = "1.0"
 
 # Expression régulière pour les interpolations {variable} ou {item.champ}
 INTERP_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_.]*)\}")
+# Expression exacte `{variable}` permettant de récupérer la valeur Python typée (ex: bool)
+_EXACT_INTERP_RE = re.compile(r"^\{([a-zA-Z_][a-zA-Z0-9_.]*)\}$")
+
+# Attributs normalisés en booléens JSON stricts dans l'IR
+_BOOL_PROP_NAMES: tuple[str, ...] = (
+    "open",
+    "active",
+    "striped",
+    "hover",
+    "compact",
+    "collapsible",
+    "hidden",
+    "checked",
+    "mono",
+)
 
 # Clés de mise en forme extraites dans le dictionnaire `style` résolu de chaque nœud
 STYLE_PROP_KEYS: set[str] = {
@@ -28,6 +43,7 @@ STYLE_PROP_KEYS: set[str] = {
     "tone",
     "variant",
     "mono",
+    "width",
 }
 
 
@@ -117,6 +133,41 @@ def interpolate(text: str, ctx: dict[str, Any]) -> str:
         return "" if val is None else str(val)
 
     return INTERP_RE.sub(_replace, text)
+
+
+def _resolve_bool_prop(raw_value: Any, ctx: dict[str, Any]) -> bool:
+    """
+    Évalue proprement un attribut booléen statique ou dynamique (`{var}`).
+    Prend en charge les booléens Python directs, les chemins `{flag}` typés dans `ctx`
+    et les chaînes textuelles (`"true"`, `"1"`, `"false"`, `"0"`, `""`, etc.).
+    """
+    if isinstance(raw_value, bool):
+        return raw_value
+    if isinstance(raw_value, (int, float)):
+        return bool(raw_value)
+    if not isinstance(raw_value, str):
+        return bool(raw_value)
+
+    exact = _EXACT_INTERP_RE.match(raw_value.strip())
+    if exact:
+        val = resolve_path(exact.group(1), ctx)
+        if isinstance(val, bool):
+            return val
+        if isinstance(val, str):
+            raw_str = val.strip().lower()
+            if raw_str in ("true", "1", "yes", "on"):
+                return True
+            if raw_str in ("false", "0", "no", "off", "", "none", "null"):
+                return False
+            return True
+        return bool(val)
+
+    resolved_str = interpolate(raw_value, ctx).strip().lower()
+    if resolved_str in ("true", "1", "yes", "on"):
+        return True
+    if resolved_str in ("false", "0", "no", "off", "", "none", "null"):
+        return False
+    return True
 
 
 def eval_condition(condition: str, ctx: dict[str, Any]) -> bool:
@@ -304,6 +355,12 @@ def _evaluate_single_node(
         key: (interpolate(val, ctx) if isinstance(val, str) else val)
         for key, val in node.props.items()
     }
+    # Normalise tous les attributs booléens présents en vrais booléens JSON
+    # (en excluant `active` sur `tabs`, qui attend un identifiant d'onglet texte)
+    for bool_key in _BOOL_PROP_NAMES:
+        if bool_key in node.props and not (node.tag == "tabs" and bool_key == "active"):
+            props[bool_key] = _resolve_bool_prop(node.props[bool_key], ctx)
+
     resolved_text = interpolate(node.text, ctx) if node.text is not None else None
     node_id = str(props["id"]) if "id" in props else None
 
@@ -318,9 +375,35 @@ def _evaluate_single_node(
         label = resolved_text or ""
         opt_value = str(props.get("value", label))
         props["value"] = opt_value
-        props["selected"] = bool(props.get("selected", False)) or (
+        opt_selected = (
+            _resolve_bool_prop(node.props["selected"], ctx)
+            if "selected" in node.props
+            else False
+        )
+        props["selected"] = opt_selected or (
             selected_value is not None and opt_value == selected_value
         )
+    elif node.tag == "sidebar":
+        props.setdefault("width", "md")
+        props.setdefault("collapsible", False)
+    elif node.tag == "nav_item":
+        props.setdefault("active", False)
+    elif node.tag == "table":
+        props.setdefault("striped", False)
+        props.setdefault("hover", False)
+        props.setdefault("compact", False)
+    elif node.tag == "col":
+        props.setdefault("align", "left")
+        props.setdefault("width", "auto")
+    elif node.tag == "table_row":
+        props.setdefault("active", False)
+    elif node.tag == "cell":
+        props.setdefault("align", "left")
+    elif node.tag == "tabs":
+        props.setdefault("variant", "underline")
+    elif node.tag == "modal":
+        props.setdefault("open", False)
+        props.setdefault("size", "md")
 
     child_selected = (
         str(props["value"]) if node.tag == "select" and "value" in props else None
@@ -334,6 +417,39 @@ def _evaluate_single_node(
         component_errors=component_errors,
         _call_stack=_call_stack,
     )
+
+    # Résout l'onglet actif effectif pour `tabs` et propage `is_active` sur chaque enfant `tab`
+    if node.tag == "tabs":
+        tab_ids = [
+            str(child.props.get("id", child.id or ""))
+            for child in children
+            if child.type == "tab"
+        ]
+        requested_active = str(props.get("active", ""))
+        active_tab_id = (
+            requested_active
+            if requested_active in tab_ids
+            else (tab_ids[0] if tab_ids else "")
+        )
+        props["active"] = active_tab_id
+        updated_children: list[UINode] = []
+        for child in children:
+            if child.type == "tab":
+                tab_id = str(child.props.get("id", child.id or ""))
+                updated_children.append(
+                    UINode(
+                        type=child.type,
+                        id=child.id,
+                        text=child.text,
+                        props={**child.props, "is_active": (tab_id == active_tab_id)},
+                        style=child.style,
+                        children=child.children,
+                    )
+                )
+            else:
+                updated_children.append(child)
+        children = updated_children
+
     resolved_style = _resolve_node_style(props, doc_styles)
 
     return UINode(

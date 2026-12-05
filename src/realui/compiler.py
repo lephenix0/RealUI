@@ -140,7 +140,7 @@ def _build_classes_and_inline_style(
         classes.append(f"rui-layout-{_esc(props['layout'])}")
     if "align" in props:
         classes.append(f"rui-align-{_esc(props['align'])}")
-    if "size" in props and tag != "icon":
+    if "size" in props and tag not in ("icon", "modal"):
         classes.append(f"rui-size-{_esc(props['size'])}")
     if "weight" in props:
         classes.append(f"rui-weight-{_esc(props['weight'])}")
@@ -276,6 +276,299 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
         if "navigate" in props:
             attrs.append(f'data-navigate="{_esc(props["navigate"])}"')
         return f"<button {' '.join(attrs)}>{_esc(text or '')}</button>"
+
+    # 1. Coque applicative (`shell`) et barre latérale (`sidebar` / `nav_item`)
+    if node.type == "shell":
+        cls, inline = _build_classes_and_inline_style("rui-shell", node.type, props)
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+        has_sidebar = any(child.type == "sidebar" for child in node.children)
+        mobile_controls = ""
+        if has_sidebar:
+            menu_icon = render_icon_svg("menu", size=18, preset=preset)
+            mobile_controls = (
+                '<button type="button" class="rui-sidebar-toggle" '
+                'aria-label="Ouvrir le menu" data-rui-sidebar-toggle="1">'
+                f"{menu_icon}</button>"
+                '<div class="rui-sidebar-backdrop" data-rui-sidebar-backdrop="1"></div>'
+            )
+        children_html = "".join(
+            render_ir_node_html(child, preset=preset) for child in node.children
+        )
+        return f"<div {' '.join(attrs)}>{mobile_controls}{children_html}</div>"
+
+    if node.type == "sidebar":
+        width = str(props.get("width", "md"))
+        cls, inline = _build_classes_and_inline_style(
+            f"rui-sidebar rui-sidebar-{_esc(width)}", node.type, props
+        )
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+        attrs.append('data-rui-sidebar="1"')
+        if props.get("collapsible") is True:
+            attrs.append('data-collapsible="true"')
+
+        header_html = ""
+        sb_title = props.get("title")
+        sb_subtitle = props.get("subtitle")
+        if sb_title is not None or sb_subtitle is not None:
+            close_icon = render_icon_svg("x", size=16, preset=preset)
+            title_block = (
+                f'<div class="rui-sidebar-title">{_esc(sb_title)}</div>'
+                if sb_title is not None
+                else ""
+            )
+            sub_block = (
+                f'<div class="rui-sidebar-subtitle">{_esc(sb_subtitle)}</div>'
+                if sb_subtitle is not None
+                else ""
+            )
+            header_html = (
+                '<div class="rui-sidebar-header">'
+                f'<div class="rui-sidebar-brand">{title_block}{sub_block}</div>'
+                '<button type="button" class="rui-sidebar-close" '
+                'aria-label="Fermer le menu" data-rui-sidebar-toggle="1">'
+                f"{close_icon}</button>"
+                "</div>"
+            )
+
+        nav_html = "".join(
+            render_ir_node_html(child, preset=preset) for child in node.children
+        )
+        return f'<aside {" ".join(attrs)}>{header_html}<nav class="rui-sidebar-nav">{nav_html}</nav></aside>'
+
+    if node.type == "nav_item":
+        is_active = props.get("active") is True
+        base_cls = "rui-nav-item is-active" if is_active else "rui-nav-item"
+        cls, inline = _build_classes_and_inline_style(base_cls, node.type, props)
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+        attrs.append('type="button"')
+        if is_active:
+            attrs.append('aria-current="page"')
+        if "navigate" in props:
+            attrs.append(f'data-navigate="{_esc(props["navigate"])}"')
+        if "action" in props:
+            attrs.append(f'data-action="{_esc(props["action"])}"')
+        if "arg" in props:
+            attrs.append(f'data-arg="{_esc(props["arg"])}"')
+
+        icon_html = ""
+        if "icon" in props and props["icon"]:
+            icon_html = render_icon_svg(name=str(props["icon"]), size=16, preset=preset)
+        badge_html = ""
+        if "badge" in props and str(props["badge"]) != "":
+            badge_html = f'<span class="rui-nav-badge">{_esc(props["badge"])}</span>'
+        label_html = f'<span class="rui-nav-label">{_esc(text or "")}</span>'
+        return f"<button {' '.join(attrs)}>{icon_html}{label_html}{badge_html}</button>"
+
+    # 2. Tableau de données (`table`, `columns`, `col`, `table_row`, `cell`, `table_empty`)
+    if node.type == "table":
+        table_classes = ["rui-table"]
+        if props.get("striped") is True:
+            table_classes.append("rui-table-striped")
+        if props.get("hover") is True:
+            table_classes.append("rui-table-hover")
+        if props.get("compact") is True:
+            table_classes.append("rui-table-compact")
+        cls, inline = _build_classes_and_inline_style(
+            " ".join(table_classes), node.type, props
+        )
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+
+        col_groups = [c for c in node.children if c.type == "columns"]
+        body_children = [c for c in node.children if c.type != "columns"]
+        col_count = max(1, sum(len(cg.children) for cg in col_groups))
+
+        thead_parts: list[str] = []
+        for cg in col_groups:
+            ths = "".join(render_ir_node_html(col, preset=preset) for col in cg.children)
+            thead_parts.append(f"<tr>{ths}</tr>")
+        thead_html = f"<thead>{''.join(thead_parts)}</thead>" if thead_parts else ""
+
+        tbody_parts: list[str] = []
+        for child in body_children:
+            if child.type == "table_empty":
+                empty_cls, empty_inline = _build_classes_and_inline_style(
+                    "rui-table-empty", child.type, child.props
+                )
+                style_attr = f' style="{empty_inline}"' if empty_inline else ""
+                tbody_parts.append(
+                    f'<tr><td colspan="{col_count}" class="{empty_cls}"{style_attr}>'
+                    f"{_esc(child.text or '')}</td></tr>"
+                )
+            else:
+                tbody_parts.append(render_ir_node_html(child, preset=preset))
+        tbody_html = f"<tbody>{''.join(tbody_parts)}</tbody>"
+        return f'<div class="rui-table-wrap"><table {" ".join(attrs)}>{thead_html}{tbody_html}</table></div>'
+
+    if node.type == "columns":
+        ths = "".join(render_ir_node_html(child, preset=preset) for child in node.children)
+        return f"<tr>{ths}</tr>"
+
+    if node.type == "col":
+        width = str(props.get("width", "auto"))
+        cls, inline = _build_classes_and_inline_style(
+            f"rui-th rui-col-{_esc(width)}", node.type, props
+        )
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+        return f"<th {' '.join(attrs)}>{_esc(text or '')}</th>"
+
+    if node.type == "table_row":
+        row_classes = ["rui-tr"]
+        if props.get("active") is True:
+            row_classes.append("is-active")
+        if "action" in props:
+            row_classes.append("rui-tr-clickable")
+        cls, inline = _build_classes_and_inline_style(
+            " ".join(row_classes), node.type, props
+        )
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+        if "action" in props:
+            attrs.append(f'data-action="{_esc(props["action"])}"')
+        if "arg" in props:
+            attrs.append(f'data-arg="{_esc(props["arg"])}"')
+        cells_html = "".join(
+            render_ir_node_html(child, preset=preset) for child in node.children
+        )
+        return f"<tr {' '.join(attrs)}>{cells_html}</tr>"
+
+    if node.type == "cell":
+        cls, inline = _build_classes_and_inline_style("rui-td", node.type, props)
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+        if node.children:
+            inner = "".join(
+                render_ir_node_html(child, preset=preset) for child in node.children
+            )
+        else:
+            inner = _esc(text or "")
+        return f"<td {' '.join(attrs)}>{inner}</td>"
+
+    if node.type == "table_empty":
+        cls, inline = _build_classes_and_inline_style("rui-table-empty", node.type, props)
+        style_attr = f' style="{inline}"' if inline else ""
+        return f'<tr><td colspan="1" class="{cls}"{style_attr}>{_esc(text or "")}</td></tr>'
+
+    # 3. Onglets (`tabs` / `tab`) avec bascule locale instantanée + action serveur optionnelle
+    if node.type == "tabs":
+        variant = str(props.get("variant", "underline"))
+        tabs_id = str(props.get("id", node.id or "tabs"))
+        cls, inline = _build_classes_and_inline_style(
+            f"rui-tabs rui-tabs-{_esc(variant)}", node.type, props
+        )
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+        attrs.append(f'data-rui-tabs="{_esc(tabs_id)}"')
+        if "action" in props and props["action"]:
+            attrs.append(f'data-tabs-action="{_esc(props["action"])}"')
+
+        triggers_html: list[str] = []
+        panels_html: list[str] = []
+        for child in node.children:
+            if child.type != "tab":
+                continue
+            tab_props = child.props
+            tab_id = str(tab_props.get("id", child.id or ""))
+            tab_label = str(tab_props.get("label", ""))
+            is_active = bool(tab_props.get("is_active", False))
+            trig_cls = "rui-tab-trigger is-active" if is_active else "rui-tab-trigger"
+            aria_sel = "true" if is_active else "false"
+            tab_icon = (
+                render_icon_svg(name=str(tab_props["icon"]), size=15, preset=preset)
+                if tab_props.get("icon")
+                else ""
+            )
+            tab_badge = (
+                f'<span class="rui-tab-badge">{_esc(tab_props["badge"])}</span>'
+                if tab_props.get("badge") not in (None, "")
+                else ""
+            )
+            triggers_html.append(
+                f'<button type="button" role="tab" class="{trig_cls}" '
+                f'aria-selected="{aria_sel}" data-rui-tab-trigger="{_esc(tab_id)}">'
+                f"{tab_icon}<span>{_esc(tab_label)}</span>{tab_badge}</button>"
+            )
+
+            panel_base = "rui-tab-panel" if is_active else "rui-tab-panel rui-hidden"
+            panel_cls, panel_inline = _build_classes_and_inline_style(
+                panel_base, child.type, tab_props
+            )
+            panel_style = f' style="{panel_inline}"' if panel_inline else ""
+            panel_inner = "".join(
+                render_ir_node_html(sub, preset=preset) for sub in child.children
+            )
+            panels_html.append(
+                f'<div role="tabpanel" class="{panel_cls}"{panel_style} '
+                f'data-rui-tab-panel="{_esc(tab_id)}">{panel_inner}</div>'
+            )
+
+        return (
+            f'<div {" ".join(attrs)}>'
+            f'<div class="rui-tablist" role="tablist">{"".join(triggers_html)}</div>'
+            f'<div class="rui-tab-panels">{"".join(panels_html)}</div>'
+            "</div>"
+        )
+
+    if node.type == "tab":
+        panel_inner = "".join(
+            render_ir_node_html(child, preset=preset) for child in node.children
+        )
+        return f'<div class="rui-tab-panel" role="tabpanel">{panel_inner}</div>'
+
+    # 4. Modale (`modal`) contrôlée par l'état `open`
+    if node.type == "modal":
+        if not props.get("open", False):
+            return ""
+        modal_id = str(props.get("id", node.id or "modal"))
+        size = str(props.get("size", "md"))
+        modal_title = str(props.get("title", ""))
+        close_action = props.get("close_action")
+
+        backdrop_attrs = [
+            'class="rui-modal-backdrop"',
+            f'data-rui-modal="{_esc(modal_id)}"',
+            'role="dialog"',
+            'aria-modal="true"',
+            f'aria-labelledby="rui-modal-title-{_esc(modal_id)}"',
+        ]
+        if close_action:
+            backdrop_attrs.append(f'data-modal-close-action="{_esc(close_action)}"')
+
+        cls, inline = _build_classes_and_inline_style(
+            f"rui-modal rui-modal-{_esc(size)}", node.type, props
+        )
+        modal_attrs = [f'class="{cls}"']
+        if inline:
+            modal_attrs.append(f'style="{inline}"')
+
+        close_btn_action = f' data-action="{_esc(close_action)}"' if close_action else ""
+        body_inner = "".join(
+            render_ir_node_html(child, preset=preset) for child in node.children
+        )
+        return (
+            f'<div {" ".join(backdrop_attrs)}>'
+            f'<div {" ".join(modal_attrs)}>'
+            '<div class="rui-modal-header">'
+            f'<h2 id="rui-modal-title-{_esc(modal_id)}" class="rui-modal-title">{_esc(modal_title)}</h2>'
+            f'<button type="button" class="rui-modal-close" aria-label="Fermer" '
+            f'data-rui-modal-close="1"{close_btn_action}>&times;</button>'
+            "</div>"
+            f'<div class="rui-modal-body">{body_inner}</div>'
+            "</div>"
+            "</div>"
+        )
 
     html_tag, base_cls = TAG_MAP.get(node.type, ("div", f"rui-{_esc(node.type)}"))
     cls, inline = _build_classes_and_inline_style(base_cls, node.type, props)

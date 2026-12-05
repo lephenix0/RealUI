@@ -1,0 +1,68 @@
+// Écran principal du back-office combinant shell, sidebar, tabs, table et modal
+screen dashboard {
+  shell {
+    use "app_sidebar" is_dashboard="true" is_settings="false"
+    column {
+      header align="between" {
+        row {
+          icon "layers" size=20
+          title "Commandes & Facturation" size="lg" weight="bold"
+        }
+        row {
+          button "Ajouter une commande" action="orders.add_sample" variant="primary"
+          button "Thème" action="toggle_theme" variant="secondary"
+        }
+      }
+
+      body layout="column" gap=4 padding="lg" {
+        tabs id="dash_tabs" active="{active_tab}" action="orders.switch_tab" variant="underline" {
+          tab id="overview" label="Vue d'ensemble" badge="{orders_count}" icon="file" {
+            card apply="panel" {
+              table id="orders_table" striped=true hover=true {
+                columns {
+                  col "Référence" width="sm"
+                  col "Client"
+                  col "Montant" align="right"
+                  col "Statut" align="center"
+                  col "Actions" align="right"
+                }
+                @if empty(orders) {
+                  table_empty "Aucune commande enregistrée pour le moment."
+                }
+                @for item in orders {
+                  table_row {
+                    cell "{item.ref}" weight="medium"
+                    cell "{item.client}"
+                    cell "{item.amount}" align="right"
+                    cell align="center" {
+                      badge "{item.status}" variant="{item.variant}"
+                    }
+                    cell align="right" {
+                      button "Supprimer" action="orders.ask_delete" arg="{item.id}" variant="danger"
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          tab id="activity" label="Activité récente" icon="bell" {
+            card apply="panel" {
+              title "Journal d'activité" size="md" weight="bold"
+              text "{last_activity}" tone="muted" size="sm"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // Modale de confirmation pilotée par `show_delete_modal` dans l'état de session
+  modal id="delete_modal" open="{show_delete_modal}" title="Confirmer la suppression" size="sm" close_action="orders.close_modal" {
+    text "Voulez-vous vraiment supprimer la commande {pending_delete_ref} ?" tone="muted" size="sm"
+    row align="end" {
+      button "Annuler" action="orders.close_modal" variant="secondary"
+      button "Confirmer" action="orders.confirm_delete" variant="danger"
+    }
+  }
+}

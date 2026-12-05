@@ -42,9 +42,36 @@ COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
     "button": (False, {"action", "variant", "navigate", "arg"}),
     "icon": (False, {"size"}),
     "use": (False, set()),
+    # Composants SaaS structurants (barre latérale, tableau de données, onglets, modale)
+    "shell": (True, set()),
+    "sidebar": (True, {"title", "subtitle", "width", "collapsible"}),
+    "nav_item": (False, {"icon", "navigate", "action", "arg", "badge", "active"}),
+    "table": (True, {"striped", "hover", "compact"}),
+    "columns": (True, set()),
+    "col": (False, {"align", "width"}),
+    "table_row": (True, {"action", "arg", "active"}),
+    "cell": (True, {"align", "weight", "tone"}),
+    "table_empty": (False, set()),
+    "tabs": (True, {"active", "action", "variant"}),
+    "tab": (True, {"label", "badge", "icon"}),
+    "modal": (True, {"open", "title", "size", "close_action"}),
 }
 
 COMMON_PROPS: set[str] = {"id", "apply", "hidden", "padding", "gap", "shadow", "rounded"}
+
+# Attributs booléens reconnus (acceptent true/false ou une expression dynamique {var})
+BOOL_PROPS: set[str] = {
+    "hidden",
+    "checked",
+    "selected",
+    "mono",
+    "collapsible",
+    "active",
+    "striped",
+    "hover",
+    "compact",
+    "open",
+}
 
 ENUM_VALUES: dict[str, set[str]] = {
     "layout": {"column", "row"},
@@ -57,6 +84,17 @@ ENUM_VALUES: dict[str, set[str]] = {
     "padding": set(SPACING_SCALE.keys()),
     "shadow": set(SHADOW_SCALE.keys()),
     "rounded": set(RADIUS_SCALE.keys()),
+}
+
+# Énumérations spécifiques par couple (composant, attribut), prioritaires sur ENUM_VALUES
+TAG_ENUM_VALUES: dict[tuple[str, str], set[str]] = {
+    ("sidebar", "width"): {"sm", "md", "lg"},
+    ("col", "width"): {"auto", "sm", "md", "lg"},
+    ("col", "align"): {"left", "center", "right"},
+    ("cell", "align"): {"left", "center", "right"},
+    ("cell", "tone"): {"default", "muted", "primary", "danger"},
+    ("tabs", "variant"): {"underline", "pills"},
+    ("modal", "size"): {"sm", "md", "lg"},
 }
 
 
@@ -190,7 +228,7 @@ def _validate_prop_value(
     if _is_dynamic_expr(value):
         return
 
-    if key in ("hidden", "checked", "selected", "mono") and not isinstance(value, bool):
+    if key in BOOL_PROPS and not isinstance(value, bool):
         raise RealUISyntaxError(
             f"L'attribut '{key}' attend un booléen (true ou false).",
             filename,
@@ -224,12 +262,12 @@ def _validate_prop_value(
             )
         return
 
-    if key in ENUM_VALUES:
-        allowed = ENUM_VALUES[key]
+    allowed = TAG_ENUM_VALUES.get((tag, key)) or ENUM_VALUES.get(key)
+    if allowed is not None:
         if not isinstance(value, str) or value not in allowed:
             choices = ", ".join(sorted(allowed))
             raise RealUISyntaxError(
-                f"Valeur invalide pour '{key}' : {value!r} (valeurs autorisées : {choices}).",
+                f"Valeur invalide pour '{key}' sur '{tag}' : {value!r} (valeurs autorisées : {choices}).",
                 filename,
                 line,
                 col,
@@ -336,6 +374,69 @@ def _validate_node(
             node.col,
         )
 
+    # Règles d'imbrication strictes pour les tableaux et onglets
+    if node.tag == "col" and parent_tag != "columns":
+        raise RealUISyntaxError(
+            "Le composant 'col' doit être placé directement dans un bloc 'columns'.",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
+    if parent_tag == "columns" and node.tag != "col":
+        raise RealUISyntaxError(
+            f"Un bloc 'columns' ne peut contenir que des 'col' (reçu '{node.tag}').",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
+    if node.tag == "tab" and parent_tag != "tabs":
+        raise RealUISyntaxError(
+            "Le composant 'tab' doit être placé directement dans un bloc 'tabs'.",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
+    # Texte obligatoire pour les feuilles de navigation et de tableau
+    if node.tag in ("nav_item", "col", "table_empty") and not (node.text or "").strip():
+        raise RealUISyntaxError(
+            f"Le composant '{node.tag}' attend un libellé texte non vide.",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
+    # Attributs obligatoires sur `tab` et `modal`
+    if node.tag == "tab":
+        tab_id = node.props.get("id")
+        tab_label = node.props.get("label")
+        if not isinstance(tab_id, str) or not tab_id.strip():
+            raise RealUISyntaxError(
+                "Le composant 'tab' requiert un attribut 'id' non vide (ex: tab id=\"overview\" label=\"Vue\").",
+                doc.filename,
+                node.line,
+                node.col,
+            )
+        if not isinstance(tab_label, str) or not tab_label.strip():
+            raise RealUISyntaxError(
+                "Le composant 'tab' requiert un attribut 'label' non vide.",
+                doc.filename,
+                node.line,
+                node.col,
+            )
+
+    if node.tag == "modal":
+        modal_id = node.props.get("id")
+        if not isinstance(modal_id, str) or not modal_id.strip():
+            raise RealUISyntaxError(
+                "Le composant 'modal' requiert un attribut 'id' non vide.",
+                doc.filename,
+                node.line,
+                node.col,
+            )
+
     can_have_children, specific_props = COMPONENT_SPECS[node.tag]
     if not can_have_children and node.children:
         raise RealUISyntaxError(
@@ -369,6 +470,18 @@ def _validate_node(
             )
 
         _validate_prop_value(node.tag, key, value, doc.filename, node.line, node.col)
+
+        # Valide l'attribut `icon="..."` (utilisé sur `nav_item` et `tab`)
+        if key == "icon" and not _is_dynamic_expr(value):
+            if not isinstance(value, str) or value not in VALID_ICONS:
+                hint = _suggest(str(value), VALID_ICONS)
+                choices = ", ".join(sorted(VALID_ICONS))
+                raise RealUISyntaxError(
+                    f"Icône inconnue dans '{node.tag}' : '{value}'.{hint} (disponibles : {choices})",
+                    doc.filename,
+                    node.line,
+                    node.col,
+                )
 
         if key == "apply" and not _is_dynamic_expr(value):
             if not isinstance(value, str) or not value.strip():
