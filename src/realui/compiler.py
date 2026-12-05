@@ -14,6 +14,7 @@ from realui.design import (
 )
 from realui.ir import UINode, UIScreenIR, evaluate_screen
 from realui.parser import Document, RealUISyntaxError
+from realui.project import RealUIProject
 
 TAG_MAP: dict[str, tuple[str, str]] = {
     "screen": ("section", "rui-screen"),
@@ -174,6 +175,17 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
     props = node.props
     text = node.text
 
+    if node.type == "error_boundary":
+        # Affiche un encart d'erreur isolée sans interrompre le reste de la page
+        title_text = _esc(props.get("title", "Erreur Real UI"))
+        msg_text = _esc(text or "")
+        return (
+            '<div class="rui-error-boundary" role="alert">'
+            f'<div class="rui-error-boundary-title">{title_text}</div>'
+            f'<p class="rui-error-boundary-msg">{msg_text}</p>'
+            "</div>"
+        )
+
     if node.type == "icon":
         return render_icon_svg(
             name=text or "",
@@ -298,24 +310,25 @@ def render_screen_html(screen_ir: UIScreenIR) -> tuple[str, str]:
 
 
 def compile_screen_fragment(
-    doc: Document,
+    doc: Document | RealUIProject,
     screen_name: str | None = None,
     context: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
-    """Évalue l'AST vers l'IR universel puis le rend en fragment HTML/CSS."""
+    """Évalue l'AST (fichier unique ou projet modulaire) vers l'IR universel puis le rend en HTML/CSS."""
     screen_ir = evaluate_screen(doc, screen_name=screen_name, context=context)
     return render_screen_html(screen_ir)
 
 
 def compile_document(
-    doc: Document | None,
+    doc: Document | RealUIProject | None,
     screen_name: str | None = None,
     page_title: str = "Real UI",
     dev_mode: bool = True,
     initial_error: RealUISyntaxError | None = None,
     context: dict[str, Any] | None = None,
+    csp_nonce: str | None = None,
 ) -> str:
-    """Assemble la page HTML complète incluant les attributs de preset, densité et mode."""
+    """Assemble la page HTML complète incluant favicon SVG, preset, densité et mode clair/sombre."""
     if doc is not None and initial_error is None:
         meta = resolve_theme_meta(doc.theme)
         body_html, stylesheet = compile_screen_fragment(
@@ -341,8 +354,9 @@ def compile_document(
         else ""
     )
 
+    nonce_attr = f' nonce="{_esc(csp_nonce)}"' if csp_nonce else ""
     theme_init_script = (
-        "<script>"
+        f"<script{nonce_attr}>"
         "try{var t=localStorage.getItem('rui-theme');"
         "if(t==='light'||t==='dark'){document.documentElement.dataset.theme=t;}}"
         "catch(e){}"
@@ -354,6 +368,7 @@ def compile_document(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/_realui/logo.svg" />
   <title>{_esc(page_title)}</title>
   {theme_init_script}
   <style id="rui-styles">{stylesheet}</style>
@@ -361,6 +376,10 @@ def compile_document(
 <body>
   <div id="rui-root">{body_html}</div>
   <div id="rui-toast-container"></div>
+  <div id="rui-offline-banner" class="rui-offline-banner rui-hidden" role="status" aria-live="polite">
+    <span class="rui-offline-dot"></span>
+    <span id="rui-offline-text">Connexion interrompue — reconnexion automatique...</span>
+  </div>
   {dev_badge}
   <div id="rui-error-overlay" class="{overlay_class}">
     <div class="rui-error-box">
@@ -369,6 +388,6 @@ def compile_document(
       <div id="rui-error-msg" class="rui-error-msg">{err_msg}</div>
     </div>
   </div>
-  <script src="/_realui/realui.js" data-dev="{str(dev_mode).lower()}"></script>
+  <script src="/_realui/realui.js" data-dev="{str(dev_mode).lower()}"{nonce_attr}></script>
 </body>
 </html>"""

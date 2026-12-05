@@ -1,0 +1,25 @@
+// Style `box` strictement isolé à home.realui (scopé en s_home__box)
+style box {
+  padding: "md"
+  border: true
+  rounded: "md"
+}
+
+// Écran d'accueil listant les tâches actives de la session
+screen home {
+  use "navbar" page_title="Real UI — Architecture Modulaire"
+  body layout="column" gap=4 padding="lg" {
+    card apply="panel" {
+      title "Tâches actives" size="lg" weight="bold"
+      @if empty(tasks) {
+        text "Aucune tâche pour le moment." tone="muted" size="sm"
+      }
+      @for task in tasks {
+        row align="between" apply="box" {
+          text "{task.title}" weight="medium"
+          button "Supprimer" action="tasks.delete" arg="{task.id}" variant="danger"
+        }
+      }
+    }
+  }
+}

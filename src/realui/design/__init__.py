@@ -11,7 +11,7 @@ from realui.design.fonts import (
     is_valid_font_spec,
 )
 from realui.design.icons import VALID_ICONS, render_icon_svg
-from realui.design.presets import BASE_CSS, MATERIAL_CSS, VALID_PRESETS
+from realui.design.presets import BASE_CSS, MATERIAL_CSS, VALID_PRESETS, LINEAR_CSS
 from realui.design.tokens import (
     DENSITY_TOKENS,
     RADIUS_SCALE,
@@ -109,7 +109,12 @@ html[data-theme="dark"] {{{DARK_MODE_VARS}}}
 }}
 """
 
-    preset_css = MATERIAL_CSS if preset == "material" else ""
+    if preset == "material":
+        preset_css = MATERIAL_CSS
+    elif preset == "linear":
+        preset_css = LINEAR_CSS
+    else:
+        preset_css = ""
     custom_styles = "\n".join(
         _compile_style_rule(name, rules) for name, rules in styles.items()
     )

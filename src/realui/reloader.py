@@ -11,11 +11,12 @@ from urllib.parse import urlparse
 
 from watchfiles import awatch, watch
 
-from realui.design import resolve_theme_meta
 from realui.browser import DevBrowser
 from realui.compiler import compile_screen_fragment
+from realui.design import resolve_theme_meta
 from realui.logger import log_error, log_hmr, log_server
-from realui.parser import RealUISyntaxError, parse_file
+from realui.parser import RealUISyntaxError
+from realui.project import load_project
 from realui.session import SessionManager
 from realui.shortcuts import (
     TerminalShortcuts,
@@ -43,7 +44,9 @@ def _is_port_open(host: str, port: int) -> bool:
         return sock.connect_ex((host, port)) == 0
 
 
-def _wait_for_port_state(host: str, port: int, *, open_expected: bool, timeout: float = 5.0) -> bool:
+def _wait_for_port_state(
+    host: str, port: int, *, open_expected: bool, timeout: float = 5.0
+) -> bool:
     """Attend que le port passe à l'état souhaité (ouvert au démarrage, libre après arrêt)."""
     deadline = time.perf_counter() + timeout
     while time.perf_counter() < deadline:
@@ -73,7 +76,6 @@ def _kill_process_tree(process: subprocess.Popen[bytes]) -> None:
 
 
 async def push_ui_update(
-
     ui_file: Path,
     sessions: SessionManager,
     *,
@@ -82,23 +84,49 @@ async def push_ui_update(
     last_had_error: bool = False,
 ) -> bool:
     """
-    Recompile le fichier .realui et diffuse à chaque utilisateur le rendu
-    de son écran actif avec ses données dynamiques (ui.state + session.state).
+    Recompile le fichier `.realui` unique ou le dossier modulaire `ui/` et diffuse à chaque
+    utilisateur le rendu de son écran actif avec ses données dynamiques (`ui.state` + `session.state`).
+    Une erreur isolée dans un écran ou composant ne bloque jamais la mise à jour des autres écrans.
     """
     target = ui_file.resolve()
     start = time.perf_counter()
     base_state = shared_state or {}
     try:
-        doc = parse_file(target, strict=True)
-        default_screen = next(iter(doc.screens), None)
+        doc = load_project(target)
+
+        # Erreur globale bloquante (ex: `theme.realui` invalide) -> affiche l'overlay en dev
+        if doc.global_errors:
+            err = doc.global_errors[0]
+            log_error(f"{err.filename}:{err.line}:{err.col} — {err.message}")
+            await sessions.broadcast_json(
+                {
+                    "type": "hmr_error",
+                    "title": "REAL UI SYNTAX ERROR",
+                    "location": f"{err.filename} — ligne {err.line}, colonne {err.col}",
+                    "message": err.message,
+                }
+            )
+            return True
+
+        # Signale dans le terminal les erreurs isolées éventuelles sans bloquer les autres écrans
+        for screen_err in doc.screen_errors.values():
+            log_error(
+                f"[écran isolé] {screen_err.filename}:{screen_err.line}:{screen_err.col} — {screen_err.message}"
+            )
+        for comp_err in doc.component_errors.values():
+            log_error(
+                f"[composant isolé] {comp_err.filename}:{comp_err.line}:{comp_err.col} — {comp_err.message}"
+            )
+
+        all_screens = set(doc.screens.keys()) | set(doc.screen_errors.keys())
         theme_meta = resolve_theme_meta(doc.theme)
         elapsed_ms = max(1, int((time.perf_counter() - start) * 1000))
 
         for session in sessions.all_sessions():
             screen_name = (
                 session.current_screen
-                if session.current_screen in doc.screens
-                else default_screen
+                if session.current_screen in all_screens
+                else doc.default_screen
             )
             session.current_screen = screen_name
             ctx = {**base_state, **session.state}
@@ -115,7 +143,7 @@ async def push_ui_update(
                     }
                 )
             except Exception:
-                sessions.remove(session)
+                sessions.detach(session)
 
         if last_had_error:
             log_hmr(f"{target.name} corrigé et rechargé ({elapsed_ms} ms)")
@@ -152,14 +180,25 @@ async def watch_ui_file(
     sessions: SessionManager,
     shared_state: dict[str, object] | None = None,
 ) -> None:
-    """Surveille en arrière-plan le fichier .realui et pousse chaque sauvegarde en direct."""
+    """
+    Surveille en arrière-plan un fichier `.realui` unique ou l'arborescence complète
+    d'un dossier modulaire `ui/` et pousse chaque sauvegarde `.realui` en direct.
+    """
     target = ui_file.resolve()
+    is_dir = target.is_dir()
+    watch_root = target if is_dir else target.parent
     last_had_error = False
 
-    async for changes in awatch(target.parent):
+    async for changes in awatch(watch_root):
         changed_paths = {Path(path).resolve() for _, path in changes}
-        if target not in changed_paths:
-            continue
+        if is_dir:
+            # En mode dossier, on ne réagit qu'aux modifications de fichiers `.realui`
+            if not any(p.suffix == ".realui" for p in changed_paths):
+                continue
+        else:
+            if target not in changed_paths:
+                continue
+
         last_had_error = await push_ui_update(
             target,
             sessions,
@@ -243,6 +282,7 @@ def run_with_python_reloader(
 
         # Ouvre la fenêtre dédiée dès que le serveur écoute réellement
         if open_on_start:
+
             def _open_when_ready() -> None:
                 if _wait_for_port_state(host, port, open_expected=True, timeout=6.0):
                     if not stop_event.is_set():

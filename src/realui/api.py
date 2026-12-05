@@ -4,7 +4,8 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,8 @@ from starlette.applications import Starlette
 
 from realui.logger import log_banner
 from realui.reloader import run_with_python_reloader
+from realui.router import Router
+from realui.security import SecurityConfig, normalize_guards
 from realui.server import ActionHandler, create_asgi_app
 from realui.session import SessionManager
 
@@ -24,31 +27,82 @@ class RealUI:
         self._ui_file: Path | None = None
         self._title: str = "Real UI"
         self._actions: dict[str, ActionHandler] = {}
+        # Gardes d'autorisation globaux (@ui.guard) et par action (@ui.action(guard=...))
+        self._global_guards: list[Callable[..., Any]] = []
+        self._action_guards: dict[str, list[Callable[..., Any]]] = {}
+        # Configuration du socle de sécurité serveur
+        self.security: SecurityConfig = SecurityConfig()
+        # Callbacks exécutés à l'ouverture de chaque nouvelle session WebSocket (@ui.on_connect)
+        self._on_connect_handlers: list[ActionHandler] = []
         self._sessions = SessionManager()
         # État partagé accessible dans tous les fichiers .realui (@for, @if, {var})
         self.state: dict[str, Any] = {}
 
+    def configure_security(self, **kwargs: Any) -> SecurityConfig:
+        """Met à jour la configuration de sécurité (`SecurityConfig`) de l'application."""
+        valid_fields = {f.name for f in fields(SecurityConfig)}
+        unknown = set(kwargs.keys()) - valid_fields
+        if unknown:
+            unknown_str = ", ".join(sorted(unknown))
+            raise TypeError(f"Paramètre(s) SecurityConfig inconnu(s) : {unknown_str}")
+        merged = {f.name: getattr(self.security, f.name) for f in fields(SecurityConfig)}
+        merged.update(kwargs)
+        self.security = SecurityConfig(**merged)
+        return self.security
+
     def load(self, path: str | Path, title: str = "Real UI") -> None:
-        """Charge le fichier d'interface .realui principal."""
+        """Charge le fichier `.realui` unique ou le dossier modulaire `ui/`."""
         resolved = Path(path).resolve()
         if not resolved.exists():
-            raise FileNotFoundError(f"Fichier .realui introuvable : {resolved}")
+            raise FileNotFoundError(f"Chemin Real UI introuvable : {resolved}")
         self._ui_file = resolved
         self._title = title
 
+    def include(self, router: Router) -> None:
+        """Fusionne les actions et les gardes d'un `Router` modulaire dans l'application Real UI."""
+        self._actions.update(router.actions)
+        for action_name in router.actions:
+            combined_guards = [
+                *router.router_guards,
+                *router.guards.get(action_name, []),
+            ]
+            if combined_guards:
+                self._action_guards.setdefault(action_name, []).extend(combined_guards)
+
+    def guard(self, fn: Callable[..., Any]) -> Callable[..., Any]:
+        """Décorateur enregistrant un garde d'autorisation global sur toutes les actions."""
+        self._global_guards.append(fn)
+        return fn
+
+    def on_connect(self, fn: ActionHandler) -> ActionHandler:
+        """Décorateur enregistrant un callback exécuté à la connexion de chaque session."""
+        self._on_connect_handlers.append(fn)
+        return fn
+
     def action(
-        self, func_or_name: ActionHandler | str | None = None
+        self,
+        func_or_name: ActionHandler | str | None = None,
+        *,
+        name: str | None = None,
+        guard: Callable[..., Any] | Iterable[Callable[..., Any]] | None = None,
     ) -> Callable[..., Any]:
         """Décorateur d'enregistrement explicite d'une action serveur (@ui.action)."""
+        action_guards = normalize_guards(guard)
+
         if callable(func_or_name):
-            self._actions[func_or_name.__name__] = func_or_name
+            action_name = name or func_or_name.__name__
+            self._actions[action_name] = func_or_name
+            if action_guards:
+                self._action_guards.setdefault(action_name, []).extend(action_guards)
             return func_or_name
 
-        custom_name = func_or_name
+        custom_name = name if name is not None else func_or_name
 
         def decorator(fn: ActionHandler) -> ActionHandler:
-            name = custom_name or fn.__name__
-            self._actions[name] = fn
+            action_name = custom_name or fn.__name__
+            self._actions[action_name] = fn
+            if action_guards:
+                self._action_guards.setdefault(action_name, []).extend(action_guards)
             return fn
 
         return decorator
@@ -86,7 +140,7 @@ class RealUI:
             try:
                 await session.render()
             except Exception:
-                self._sessions.remove(session)
+                self._sessions.detach(session)
 
     @property
     def connected_users(self) -> int:
@@ -103,8 +157,12 @@ class RealUI:
             actions=self._actions,
             sessions=self._sessions,
             shared_state=self.state,
+            on_connect_handlers=self._on_connect_handlers,
             title=self._title,
             dev_mode=False,
+            security_config=self.security,
+            global_guards=self._global_guards,
+            action_guards=self._action_guards,
         )
 
     def run(
@@ -143,8 +201,12 @@ class RealUI:
             actions=self._actions,
             sessions=self._sessions,
             shared_state=self.state,
+            on_connect_handlers=self._on_connect_handlers,
             title=self._title,
             dev_mode=reload,
+            security_config=self.security,
+            global_guards=self._global_guards,
+            action_guards=self._action_guards,
         )
         elapsed_ms = max(1, int((time.perf_counter() - start_time) * 1000))
 

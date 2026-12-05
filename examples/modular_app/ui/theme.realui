@@ -1,0 +1,17 @@
+// Thème global du projet modulaire (preset Linear + Inter + Cascadia Mono)
+theme {
+  preset: "linear"
+  primary: "#6366F1"
+  font: "inter"
+  font_mono: "cascadia"
+  density: "comfortable"
+  mode: "auto"
+}
+
+// Style global partagé entre tous les écrans et composants
+style panel {
+  padding: "lg"
+  background: "surface"
+  border: true
+  rounded: "lg"
+}

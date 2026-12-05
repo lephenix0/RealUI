@@ -41,6 +41,7 @@ COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
     "checkbox": (False, {"checked"}),
     "button": (False, {"action", "variant", "navigate", "arg"}),
     "icon": (False, {"size"}),
+    "use": (False, set()),
 }
 
 COMMON_PROPS: set[str] = {"id", "apply", "hidden", "padding", "gap", "shadow", "rounded"}
@@ -241,6 +242,9 @@ def _validate_node(
     seen_ids: set[str],
     parent_tag: str | None = None,
     parent_line: int | None = None,
+    known_screens: set[str] | None = None,
+    known_components: set[str] | None = None,
+    global_styles: set[str] | None = None,
 ) -> None:
     """Valide récursivement un composant ou une directive (@for, @if) et ses enfants."""
     if parent_line is not None and node.line == parent_line:
@@ -262,9 +266,49 @@ def _validate_node(
                     child.col,
                 )
             last_child_line = child.line
+            # Propage les références inter-fichiers (écrans, composants, styles globaux) aux enfants
             _validate_node(
-                child, doc, seen_ids, parent_tag=parent_tag, parent_line=node.line
+                child,
+                doc,
+                seen_ids,
+                parent_tag=parent_tag,
+                parent_line=node.line,
+                known_screens=known_screens,
+                known_components=known_components,
+                global_styles=global_styles,
             )
+        return
+
+    if node.tag == "use":
+        # La directive `use` n'accepte pas de bloc enfant : toutes les données passent par ses props
+        if node.children:
+            raise RealUISyntaxError(
+                "La directive 'use' ne peut pas contenir de composants enfants.",
+                doc.filename,
+                node.line,
+                node.col,
+            )
+        comp_name = (node.text or "").strip()
+        if not comp_name:
+            raise RealUISyntaxError(
+                "La directive 'use' attend un nom de composant (ex: use \"navbar\").",
+                doc.filename,
+                node.line,
+                node.col,
+            )
+        if (
+            known_components is not None
+            and not _is_dynamic_expr(comp_name)
+            and comp_name not in known_components
+        ):
+            hint = _suggest(comp_name, known_components)
+            raise RealUISyntaxError(
+                f"Composant introuvable dans use : '{comp_name}'.{hint}",
+                doc.filename,
+                node.line,
+                node.col,
+            )
+        # Les attributs libres sur `use` servent de props/variables locales au composant : on ne les rejette pas
         return
 
     if node.tag not in COMPONENT_SPECS:
@@ -334,9 +378,10 @@ def _validate_node(
                     node.line,
                     node.col,
                 )
+            available_styles = set(doc.styles.keys()) | (global_styles or set())
             for style_name in value.split():
-                if style_name not in doc.styles:
-                    hint = _suggest(style_name, set(doc.styles.keys()))
+                if style_name not in available_styles:
+                    hint = _suggest(style_name, available_styles)
                     raise RealUISyntaxError(
                         f"Style introuvable dans apply : '{style_name}'.{hint}",
                         doc.filename,
@@ -345,15 +390,15 @@ def _validate_node(
                     )
 
         if key == "navigate" and not _is_dynamic_expr(value):
-            if not isinstance(value, str) or value not in doc.screens:
-                hint = _suggest(str(value), set(doc.screens.keys()))
+            valid_screens = known_screens if known_screens is not None else set(doc.screens.keys())
+            if not isinstance(value, str) or value not in valid_screens:
+                hint = _suggest(str(value), valid_screens)
                 raise RealUISyntaxError(
                     f"Écran introuvable dans navigate : '{value}'.{hint}",
                     doc.filename,
                     node.line,
                     node.col,
                 )
-
         if key == "id":
             if not isinstance(value, str) or not value.strip():
                 raise RealUISyntaxError(
@@ -382,13 +427,30 @@ def _validate_node(
                 child.col,
             )
         last_child_line = child.line
+        # Propage le contexte de validation modulaire à chaque sous-nœud de l'arbre
         _validate_node(
-            child, doc, seen_ids, parent_tag=node.tag, parent_line=node.line
+            child,
+            doc,
+            seen_ids,
+            parent_tag=node.tag,
+            parent_line=node.line,
+            known_screens=known_screens,
+            known_components=known_components,
+            global_styles=global_styles,
         )
 
 
-def validate_document(doc: Document) -> None:
-    """Valide les blocs theme, style et chaque écran de l'AST."""
+def validate_document(
+    doc: Document,
+    known_screens: set[str] | None = None,
+    known_components: set[str] | None = None,
+    global_styles: set[str] | None = None,
+) -> None:
+    """
+    Valide les blocs theme, style et chaque écran de l'AST.
+    En mode modulaire (`ui/`), accepte les noms d'écrans, de composants
+    et de styles globaux découverts dans les autres fichiers du projet.
+    """
     for key, val in doc.theme.items():
         if key not in THEME_KEYS:
             hint = _suggest(key, THEME_KEYS)
@@ -456,4 +518,11 @@ def validate_document(doc: Document) -> None:
 
     for screen_node in doc.screens.values():
         seen_ids: set[str] = set()
-        _validate_node(screen_node, doc, seen_ids)
+        _validate_node(
+            screen_node,
+            doc,
+            seen_ids,
+            known_screens=known_screens,
+            known_components=known_components,
+            global_styles=global_styles,
+        )

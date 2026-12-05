@@ -1,7 +1,7 @@
 // Thème global Real UI (100 % local : Material 3 + Inter + Cascadia Mono)
 theme {
   preset: "material"
-  primary: "#112796"
+  primary: "#d39d13ff"
   surface: "#FFFFFF"
   font: "inter"
   font_mono: "cascadia"

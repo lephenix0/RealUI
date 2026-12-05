@@ -7,6 +7,7 @@ from typing import Any
 
 from realui.design import resolve_theme_meta
 from realui.parser import Document, Node
+from realui.project import ComponentDef, RealUIProject
 
 # Version du contrat JSON IR (partagée entre Web, Desktop, Flutter/Dart et Swift/SwiftUI)
 IR_SCHEMA_VERSION = "1.0"
@@ -75,6 +76,20 @@ class UIScreenIR:
             "styles": self.styles,
             "root": self.root.to_dict() if self.root is not None else None,
         }
+
+
+def _make_error_boundary(title: str, message: str) -> UINode:
+    """
+    Crée un nœud IR d'erreur isolée (`error_boundary`).
+    Empêche une faute dans un écran ou un composant de faire planter le reste de l'application.
+    """
+    return UINode(
+        type="error_boundary",
+        text=message,
+        props={"title": title},
+        style={},
+        children=[],
+    )
 
 
 def resolve_path(path: str, ctx: dict[str, Any]) -> Any:
@@ -149,8 +164,14 @@ def _evaluate_nodes(
     doc_styles: dict[str, dict[str, Any]],
     *,
     selected_value: str | None = None,
+    components: dict[str, ComponentDef] | None = None,
+    component_errors: dict[str, Any] | None = None,
+    _call_stack: tuple[str, ...] = (),
 ) -> list[UINode]:
-    """Évalue une liste de nœuds AST en dépliant les directives @for et @if."""
+    """
+    Évalue une liste de nœuds AST en dépliant les directives `@for`, `@if` et `use`.
+    Isole toute erreur de composant (cycle, syntaxe ou exécution) via un nœud `error_boundary`.
+    """
     result: list[UINode] = []
 
     for node in nodes:
@@ -167,6 +188,9 @@ def _evaluate_nodes(
                         loop_ctx,
                         doc_styles,
                         selected_value=selected_value,
+                        components=components,
+                        component_errors=component_errors,
+                        _call_stack=_call_stack,
                     )
                 )
             continue
@@ -179,13 +203,86 @@ def _evaluate_nodes(
                         ctx,
                         doc_styles,
                         selected_value=selected_value,
+                        components=components,
+                        component_errors=component_errors,
+                        _call_stack=_call_stack,
+                    )
+                )
+            continue
+
+        if node.tag == "use":
+            # Résout le nom du composant invoqué (supporte aussi les noms dynamiques)
+            comp_name = interpolate(node.text or "", ctx).strip()
+
+            # 1. Protection contre les inclusions récursives infinies (A -> B -> A)
+            if comp_name in _call_stack:
+                cycle_trace = " -> ".join((*_call_stack, comp_name))
+                result.append(
+                    _make_error_boundary(
+                        f"Cycle de composant détecté : '{comp_name}'",
+                        f"Inclusion circulaire interdite : {cycle_trace}",
+                    )
+                )
+                continue
+
+            # 2. Composant en erreur de syntaxe/validation : affichage isolé sans casser l'écran
+            if component_errors and comp_name in component_errors:
+                err = component_errors[comp_name]
+                result.append(
+                    _make_error_boundary(
+                        f"Erreur dans le composant '{comp_name}'",
+                        str(err),
+                    )
+                )
+                continue
+
+            # 3. Composant absent du projet
+            comp_def = components.get(comp_name) if components else None
+            if comp_def is None:
+                result.append(
+                    _make_error_boundary(
+                        f"Composant introuvable : '{comp_name}'",
+                        f"Aucun composant nommé '{comp_name}' n'est défini dans ui/components/.",
+                    )
+                )
+                continue
+
+            # 4. Résolution des props passées à `use` dans un contexte local isolé
+            try:
+                comp_props: dict[str, Any] = {
+                    key: (interpolate(val, ctx) if isinstance(val, str) else val)
+                    for key, val in node.props.items()
+                }
+                local_ctx = {**ctx, **comp_props}
+                evaluated = _evaluate_nodes(
+                    comp_def.nodes,
+                    local_ctx,
+                    doc_styles,
+                    selected_value=selected_value,
+                    components=components,
+                    component_errors=component_errors,
+                    _call_stack=(*_call_stack, comp_name),
+                )
+                result.extend(evaluated)
+            except Exception as exc:
+                # Isole toute erreur d'évaluation inattendue dans le composant
+                result.append(
+                    _make_error_boundary(
+                        f"Erreur d'exécution dans le composant '{comp_name}'",
+                        f"{type(exc).__name__}: {exc}",
                     )
                 )
             continue
 
         result.append(
             _evaluate_single_node(
-                node, ctx, doc_styles, selected_value=selected_value
+                node,
+                ctx,
+                doc_styles,
+                selected_value=selected_value,
+                components=components,
+                component_errors=component_errors,
+                _call_stack=_call_stack,
             )
         )
 
@@ -198,6 +295,9 @@ def _evaluate_single_node(
     doc_styles: dict[str, dict[str, Any]],
     *,
     selected_value: str | None = None,
+    components: dict[str, ComponentDef] | None = None,
+    component_errors: dict[str, Any] | None = None,
+    _call_stack: tuple[str, ...] = (),
 ) -> UINode:
     """Évalue un composant concret et ses enfants en un UINode abstrait."""
     props: dict[str, Any] = {
@@ -230,6 +330,9 @@ def _evaluate_single_node(
         ctx,
         doc_styles,
         selected_value=child_selected,
+        components=components,
+        component_errors=component_errors,
+        _call_stack=_call_stack,
     )
     resolved_style = _resolve_node_style(props, doc_styles)
 
@@ -244,26 +347,74 @@ def _evaluate_single_node(
 
 
 def evaluate_screen(
-    doc: Document,
+    doc: Document | RealUIProject,
     screen_name: str | None = None,
     context: dict[str, Any] | None = None,
 ) -> UIScreenIR:
     """
     Point d'entrée universel du cœur Real UI :
-    transforme un Document .realui + un contexte de données en UIScreenIR pur (zéro HTML).
+    transforme un `Document` ou un `RealUIProject` + un contexte de données
+    en `UIScreenIR` pur (zéro HTML, zéro CSS, 100 % sérialisable en JSON).
     """
     ctx = context or {}
     meta = resolve_theme_meta(doc.theme)
+
+    # Police par défaut cohérente avec chaque preset visuel (`material` -> roboto, `linear` -> inter)
+    default_font = (
+        "roboto"
+        if meta["preset"] == "material"
+        else ("inter" if meta["preset"] == "linear" else "system")
+    )
     resolved_theme: dict[str, Any] = {
         "primary": str(doc.theme.get("primary", "#2563EB")),
         "surface": str(doc.theme.get("surface", "#FFFFFF")),
         "radius": str(doc.theme.get("radius", "md")),
-        "font": str(doc.theme.get("font", "roboto" if meta["preset"] == "material" else "system")),
+        "font": str(doc.theme.get("font", default_font)),
         "font_mono": str(doc.theme.get("font_mono", "cascadia")),
         **meta,
     }
 
-    if not doc.screens:
+    # Extrait les métadonnées modulaires si le projet a été chargé depuis `load_project()`
+    if isinstance(doc, RealUIProject):
+        components = doc.components
+        screen_errors = doc.screen_errors
+        component_errors = doc.component_errors
+        default_screen = doc.default_screen
+    else:
+        components = {}
+        screen_errors = {}
+        component_errors = {}
+        default_screen = next(iter(doc.screens), None)
+
+    target = screen_name or default_screen
+
+    # Si l'écran ciblé comporte une erreur de syntaxe isolée, on renvoie un IR valide avec error_boundary
+    if target is not None and target in screen_errors:
+        err = screen_errors[target]
+        boundary = _make_error_boundary(
+            f"Erreur dans l'écran '{target}' ({err.filename}:{err.line}:{err.col})",
+            err.message,
+        )
+        body_node = UINode(
+            type="body",
+            props={"layout": "column", "padding": "lg"},
+            style={"layout": "column", "padding": "lg"},
+            children=[boundary],
+        )
+        screen_root = UINode(
+            type="screen",
+            props={"name": target},
+            style={},
+            children=[body_node],
+        )
+        return UIScreenIR(
+            screen=target,
+            theme=resolved_theme,
+            styles=dict(doc.styles),
+            root=screen_root,
+        )
+
+    if not doc.screens or target is None:
         return UIScreenIR(
             screen="",
             theme=resolved_theme,
@@ -271,12 +422,17 @@ def evaluate_screen(
             root=None,
         )
 
-    target = screen_name or next(iter(doc.screens))
     screen_node = doc.screens.get(target)
     if screen_node is None:
         raise ValueError(f"Écran introuvable : {target!r}")
 
-    root_ui = _evaluate_single_node(screen_node, ctx, doc.styles)
+    root_ui = _evaluate_single_node(
+        screen_node,
+        ctx,
+        doc.styles,
+        components=components,
+        component_errors=component_errors,
+    )
     return UIScreenIR(
         screen=target,
         theme=resolved_theme,

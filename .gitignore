@@ -20,3 +20,5 @@ CAHIER DES CHARGES/
 # Variables d'environnement
 .env
 .env.*
+.venv-2/
+*.pyc

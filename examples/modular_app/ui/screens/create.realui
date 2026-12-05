@@ -1,0 +1,21 @@
+// Même nom `box`, règles différentes : zéro collision grâce au scoping automatique (s_create__box)
+style box {
+  padding: "lg"
+  border: true
+  rounded: "lg"
+}
+
+// Écran de création d'une nouvelle tâche
+screen create {
+  use "navbar" page_title="Nouvelle tâche"
+  body layout="column" gap=4 padding="lg" {
+    card apply="box" {
+      label "Titre de la tâche" for="task_title"
+      input id="task_title" placeholder="Ex: Préparer la démo"
+      row align="end" {
+        button "Retour" navigate="home" variant="secondary"
+        button "Créer" action="tasks.create" variant="primary"
+      }
+    }
+  }
+}

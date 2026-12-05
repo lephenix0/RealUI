@@ -1,0 +1,19 @@
+// Style local scopé automatiquement au composant navbar (c_navbar__bar_box)
+style bar_box {
+  padding: "md"
+}
+
+// Barre de navigation réutilisable qui reçoit {page_title} en prop
+component navbar {
+  header align="between" apply="bar_box" {
+    row {
+      icon "home" size=20
+      title "{page_title}" size="lg" weight="bold"
+    }
+    row {
+      badge "{total_label}" variant="primary"
+      button "Thème" action="toggle_theme" variant="secondary"
+      button "Nouvelle tâche" navigate="create" variant="primary"
+    }
+  }
+}

@@ -23,13 +23,13 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="realui", description="Real UI CLI")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # Commande : realui run
-    run_cmd = subparsers.add_parser("run", help="Lance une application .realui ou .py")
+    # Commande : realui run (supporte main.py, un fichier .realui ou un dossier modulaire ui/)
+    run_cmd = subparsers.add_parser("run", help="Lance une application .py, .realui ou un dossier ui/")
     run_cmd.add_argument(
         "target",
         nargs="?",
         default="main.py",
-        help="Fichier Python (main.py) ou interface (.realui) à lancer",
+        help="Fichier Python (main.py), interface (.realui) ou dossier modulaire (ui/) à lancer",
     )
     run_cmd.add_argument("--host", default="127.0.0.1")
     run_cmd.add_argument("--port", type=int, default=8000)
@@ -106,7 +106,9 @@ def main(argv: list[str] | None = None) -> None:
                 os.execv(sys.executable, [sys.executable, str(target)])
             return
 
-        ui.load(target, title=target.stem.capitalize())
+        # Déduit un titre lisible depuis le nom du fichier ou du dossier modulaire
+        app_title = target.name.capitalize() if target.is_dir() else target.stem.capitalize()
+        ui.load(target, title=app_title)
         ui.run(
             host=args.host,
             port=args.port,

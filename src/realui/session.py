@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import hmac
+import secrets
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -26,7 +29,9 @@ class Session:
         render_callback: RenderCallback | None = None,
     ) -> None:
         self.id: str = uuid.uuid4().hex[:12]
-        self._ws: WebSocket = websocket
+        self.token: str = secrets.token_urlsafe(32)
+        self._ws: WebSocket | None = websocket
+        self.disconnected_at: float | None = None
         self.current_screen: str | None = initial_screen
         self._navigate_cb: NavigateCallback | None = navigate_callback
         self._render_cb: RenderCallback | None = render_callback
@@ -37,8 +42,37 @@ class Session:
         # Requêtes asynchrones en attente de réponse du client (ex: get_value)
         self._pending: dict[str, asyncio.Future[Any]] = {}
 
+    @property
+    def is_connected(self) -> bool:
+        """Indique si la session possède actuellement un WebSocket actif."""
+        return self._ws is not None and self.disconnected_at is None
+
+    def attach_websocket(self, websocket: WebSocket) -> None:
+        """Rattache un nouveau WebSocket lors d'une reprise de session."""
+        self.cancel_pending()
+        self._ws = websocket
+        self.disconnected_at = None
+
+    def detach_websocket(
+        self,
+        *,
+        websocket: WebSocket | None = None,
+        disconnected_at: float | None = None,
+    ) -> bool:
+        """Détache le WebSocket courant sans perdre l'état de session pour la reprise."""
+        if websocket is not None and self._ws is not websocket:
+            return False
+        self.cancel_pending()
+        self._ws = None
+        self.disconnected_at = (
+            time.monotonic() if disconnected_at is None else disconnected_at
+        )
+        return True
+
     async def send_json(self, payload: dict[str, Any]) -> None:
         """Envoie un message conforme au protocole JSON Real UI vers cet utilisateur."""
+        if self._ws is None:
+            raise RuntimeError("WebSocket détaché pour cette session.")
         await self._ws.send_json(payload)
 
     async def render(self) -> None:
@@ -167,7 +201,7 @@ class Session:
 
 
 class SessionManager:
-    """Registre central de toutes les sessions WebSocket actives."""
+    """Registre central des sessions WebSocket actives et des sessions en attente de reprise."""
 
     def __init__(self) -> None:
         self._sessions: dict[str, Session] = {}
@@ -175,28 +209,81 @@ class SessionManager:
     @property
     def count(self) -> int:
         """Retourne le nombre d'utilisateurs actuellement connectés."""
+        return len(self.all_sessions())
+
+    @property
+    def total_count(self) -> int:
+        """Retourne le nombre total de sessions en mémoire (connectées ou reprenables)."""
         return len(self._sessions)
 
     def all_sessions(self) -> list[Session]:
-        """Retourne un instantané de toutes les sessions actuellement connectées."""
-        return list(self._sessions.values())
+        """Retourne un instantané des sessions actuellement connectées."""
+        return [session for session in self._sessions.values() if session.is_connected]
 
     def add(self, session: Session) -> None:
         """Enregistre une nouvelle session connectée."""
         self._sessions[session.id] = session
 
+    def detach(
+        self,
+        session: Session,
+        *,
+        websocket: WebSocket | None = None,
+        now: float | None = None,
+    ) -> bool:
+        """Détache le socket d'une session tout en la conservant reprenable jusqu'au TTL."""
+        return session.detach_websocket(websocket=websocket, disconnected_at=now)
+
     def remove(self, session: Session) -> None:
-        """Retire une session déconnectée et libère ses tâches en attente."""
+        """Supprime définitivement une session et libère ses tâches en attente."""
         session.cancel_pending()
+        session._ws = None
         self._sessions.pop(session.id, None)
+
+    def resume_session(
+        self,
+        token: str,
+        *,
+        ttl_seconds: float | None = None,
+        now: float | None = None,
+    ) -> Session | None:
+        """Recherche une session existante par son jeton secret en comparaison temps constant."""
+        if not token:
+            return None
+        current = time.monotonic() if now is None else now
+        for session in list(self._sessions.values()):
+            if hmac.compare_digest(session.token, token):
+                if (
+                    ttl_seconds is not None
+                    and session.disconnected_at is not None
+                    and (current - session.disconnected_at) >= ttl_seconds
+                ):
+                    return None
+                return session
+        return None
+
+    def purge_expired(
+        self, ttl_seconds: float, *, now: float | None = None
+    ) -> list[str]:
+        """Supprime définitivement les sessions déconnectées au-delà du TTL configuré."""
+        current = time.monotonic() if now is None else now
+        expired_ids: list[str] = []
+        for session_id, session in list(self._sessions.items()):
+            if (
+                session.disconnected_at is not None
+                and (current - session.disconnected_at) >= ttl_seconds
+            ):
+                expired_ids.append(session_id)
+                self.remove(session)
+        return expired_ids
 
     async def broadcast_json(self, payload: dict[str, Any]) -> None:
         """Envoie un message JSON à l'ensemble des sessions connectées."""
         disconnected: list[Session] = []
-        for session in list(self._sessions.values()):
+        for session in self.all_sessions():
             try:
                 await session.send_json(payload)
             except Exception:
                 disconnected.append(session)
         for session in disconnected:
-            self.remove(session)
+            self.detach(session)

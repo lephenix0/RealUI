@@ -141,9 +141,14 @@ def build_font_css(
 ) -> tuple[str, str, str]:
     """
     Génère les blocs @font-face ainsi que les piles CSS sans-serif et monospace.
-    En preset 'material', Roboto devient la police par défaut si aucune n'est précisée.
+    Police sans-serif par défaut selon le preset :
+      - 'material' -> 'roboto'
+      - 'linear'   -> 'inter'
+      - 'real'     -> 'system'
     """
-    default_sans = "roboto" if preset == "material" else "system"
+    default_sans = (
+        "roboto" if preset == "material" else ("inter" if preset == "linear" else "system")
+    )
     chosen_sans = font_spec or default_sans
     chosen_mono = font_mono_spec or "cascadia"
 

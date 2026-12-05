@@ -8,11 +8,50 @@
 
   const scriptTag = document.currentScript;
   const isDevMode = Boolean(scriptTag && scriptTag.dataset.dev === "true");
+  const SESSION_TOKEN_KEY = "rui-session-token";
+  const BACKOFF_STEPS_MS = [500, 1000, 2000, 4000, 5000];
 
   let socket = null;
   let hasConnectedOnce = false;
+  let wasDisconnected = false;
+  let reconnectAttempt = 0;
   let reconnectTimer = null;
   let serverStopped = false;
+
+  function getStoredSessionToken() {
+    try {
+      return sessionStorage.getItem(SESSION_TOKEN_KEY) || "";
+    } catch {
+      return "";
+    }
+  }
+
+  function saveSessionToken(token) {
+    if (!token) return;
+    try {
+      sessionStorage.setItem(SESSION_TOKEN_KEY, token);
+    } catch {
+      /* ignore si sessionStorage est indisponible */
+    }
+  }
+
+  function showOfflineBanner(message) {
+    const banner = document.getElementById("rui-offline-banner");
+    const textEl = document.getElementById("rui-offline-text");
+    if (textEl && message) {
+      textEl.textContent = message;
+    }
+    if (banner) {
+      banner.classList.remove("rui-hidden");
+    }
+  }
+
+  function hideOfflineBanner() {
+    const banner = document.getElementById("rui-offline-banner");
+    if (banner) {
+      banner.classList.add("rui-hidden");
+    }
+  }
 
   function getUrlScreen() {
     const params = new URLSearchParams(window.location.search);
@@ -159,6 +198,23 @@
       return;
     }
 
+    if (msg.type === "session_ready") {
+      if (typeof msg.token === "string") {
+        saveSessionToken(msg.token);
+      }
+      if (isDevMode && wasDisconnected && msg.resumed === false) {
+        window.location.reload();
+        return;
+      }
+      if (wasDisconnected) {
+        wasDisconnected = false;
+        reconnectAttempt = 0;
+        hideOfflineBanner();
+        showToast("Connexion rétablie.", "success");
+      }
+      return;
+    }
+
     if (msg.type === "patch") {
       applyPatch(msg);
       return;
@@ -228,6 +284,7 @@
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
+      hideOfflineBanner();
       setDevStatus("Arrêté", "err");
       window.close();
       showErrorOverlay(
@@ -238,13 +295,42 @@
     }
   }
 
+  function scheduleReconnect() {
+    if (serverStopped || reconnectTimer) return;
+    const stepIndex = Math.min(reconnectAttempt, BACKOFF_STEPS_MS.length - 1);
+    const delayMs = BACKOFF_STEPS_MS[stepIndex];
+    reconnectAttempt += 1;
+
+    const secondsText = delayMs >= 1000 ? `${delayMs / 1000} s` : `${delayMs} ms`;
+    showOfflineBanner(`Connexion interrompue — reconnexion dans ${secondsText}...`);
+    setDevStatus("Reconnexion...", "warn");
+
+    reconnectTimer = setTimeout(() => {
+      reconnectTimer = null;
+      connect();
+    }, delayMs);
+  }
+
   function connect() {
     if (serverStopped) return;
+    if (
+      socket &&
+      (socket.readyState === WebSocket.OPEN ||
+        socket.readyState === WebSocket.CONNECTING)
+    ) {
+      return;
+    }
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const params = new URLSearchParams();
     const currentScreen = getUrlScreen();
-    const query = currentScreen ? `?screen=${encodeURIComponent(currentScreen)}` : "";
-    const wsUrl = `${protocol}//${window.location.host}/_realui/ws${query}`;
+    if (currentScreen) params.set("screen", currentScreen);
+    const storedToken = getStoredSessionToken();
+    if (storedToken) params.set("token", storedToken);
+    const queryStr = params.toString();
+    const wsUrl = `${protocol}//${window.location.host}/_realui/ws${
+      queryStr ? `?${queryStr}` : ""
+    }`;
 
     socket = new WebSocket(wsUrl);
 
@@ -253,13 +339,9 @@
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
-
-      if (hasConnectedOnce && isDevMode) {
-        window.location.reload();
-        return;
-      }
-
+      reconnectAttempt = 0;
       hasConnectedOnce = true;
+
       const overlay = document.getElementById("rui-error-overlay");
       const hasInitialError = Boolean(
         overlay && !overlay.classList.contains("rui-hidden")
@@ -275,13 +357,24 @@
     });
 
     socket.addEventListener("close", () => {
+      socket = null;
       if (serverStopped) return;
-      setDevStatus("Rechargement...", "warn");
-      reconnectTimer = setTimeout(connect, 300);
+      // Ne jamais vider #rui-root en cas de coupure : l'interface reste visible
+      if (hasConnectedOnce || navigator.onLine === false) {
+        wasDisconnected = true;
+      }
+      scheduleReconnect();
     });
 
     socket.addEventListener("error", () => {
-      if (socket) socket.close();
+      if (serverStopped) return;
+      if (hasConnectedOnce || navigator.onLine === false) {
+        wasDisconnected = true;
+        showOfflineBanner("Connexion interrompue — reconnexion automatique...");
+      }
+      if (socket && socket.readyState !== WebSocket.CLOSED) {
+        socket.close();
+      }
     });
   }
 
@@ -308,10 +401,24 @@
     setTimeout(cleanup, 600);
   });
 
+  function ensureConnectedForInteraction() {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      return true;
+    }
+    wasDisconnected = true;
+    showOfflineBanner("Hors-ligne — reconnexion automatique...");
+    showToast("Hors-ligne : reconnexion en cours...", "error");
+    if (!reconnectTimer) {
+      connect();
+    }
+    return false;
+  }
+
   // Délégation globale des clics : actions Python et navigation
   document.addEventListener("click", (event) => {
     const actionEl = event.target.closest("[data-action]");
     if (actionEl) {
+      if (!ensureConnectedForInteraction()) return;
       sendJson({
         type: "event",
         event: "click",
@@ -324,11 +431,32 @@
 
     const navEl = event.target.closest("[data-navigate]");
     if (navEl) {
+      if (!ensureConnectedForInteraction()) return;
       sendJson({
         type: "navigate",
         screen: navEl.dataset.navigate,
         push_history: true,
       });
+    }
+  });
+
+  window.addEventListener("offline", () => {
+    if (serverStopped) return;
+    wasDisconnected = true;
+    showOfflineBanner("Réseau indisponible — en attente de reconnexion...");
+    setDevStatus("Hors-ligne", "warn");
+  });
+
+  window.addEventListener("online", () => {
+    if (serverStopped) return;
+    reconnectAttempt = 0;
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      showOfflineBanner("Réseau rétabli — reconnexion en cours...");
+      connect();
     }
   });
 
