@@ -39,6 +39,10 @@ class Session:
         self.arg: str = ""
         # Stockage libre par utilisateur (fusionné avec ui.state lors du rendu)
         self.state: dict[str, Any] = {}
+        # Dernières valeurs de champs synchronisées (messages `input` ou soumissions `form`)
+        self.values: dict[str, Any] = {}
+        # Copie des champs soumis lors de la dernière soumission groupée de formulaire
+        self.form_data: dict[str, Any] = {}
         # Requêtes asynchrones en attente de réponse du client (ex: get_value)
         self._pending: dict[str, asyncio.Future[Any]] = {}
 
@@ -111,6 +115,7 @@ class Session:
                 }
             )
         if value is not None:
+            self.values[target_id] = str(value)
             await self.send_json(
                 {
                     "type": "patch",
@@ -120,6 +125,7 @@ class Session:
                 }
             )
         if checked is not None:
+            self.values[target_id] = bool(checked)
             await self.send_json(
                 {
                     "type": "patch",
@@ -158,8 +164,59 @@ class Session:
         self.state["theme_mode"] = mode
         await self.send_json({"type": "set_theme", "mode": mode})
 
+    @staticmethod
+    def _normalize_field_value(value: Any) -> Any:
+        """Conserve les booléens intacts (`checkbox`/`switch`) et convertit le reste en chaîne."""
+        if isinstance(value, bool):
+            return value
+        return "" if value is None else str(value)
+
+    def set_input_value(self, target_id: str, value: Any) -> None:
+        """Enregistre en session une valeur reçue depuis un contrôle (`input`, `select`, `checkbox`, `switch`)."""
+        self.values[target_id] = self._normalize_field_value(value)
+
+    def apply_form_values(self, values: dict[str, Any]) -> None:
+        """Enregistre les champs d'une soumission groupée dans `form_data` et `values`."""
+        normalized = {
+            str(k): self._normalize_field_value(v) for k, v in values.items()
+        }
+        self.form_data = dict(normalized)
+        self.values.update(normalized)
+
+    def clear_form_data(self) -> None:
+        """Réinitialise `form_data` avant une action qui ne provient pas d'un formulaire."""
+        self.form_data = {}
+
+    def get_bool(self, target_id: str, default: bool = False) -> bool:
+        """Lit un champ booléen (`checkbox`/`switch`) depuis `form_data` puis `values`."""
+        if target_id in self.form_data:
+            raw = self.form_data[target_id]
+        elif target_id in self.values:
+            raw = self.values[target_id]
+        else:
+            return default
+
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, str):
+            lowered = raw.strip().lower()
+            if lowered in ("true", "1", "yes", "on"):
+                return True
+            if lowered in ("false", "0", "no", "off", "", "none", "null"):
+                return False
+        return bool(raw)
+
     async def get_value(self, target_id: str, timeout: float = 3.0) -> Any:
-        """Lit la valeur d'un champ (bool pour checkbox, str pour input/select/textarea)."""
+        """
+        Lit la valeur d'un champ (`bool` pour checkbox/switch, `str` pour input/select/textarea).
+        Utilise immédiatement la valeur synchronisée par soumission `form` ou `change` si disponible,
+        sinon interroge le client via WebSocket.
+        """
+        if target_id in self.form_data:
+            return self.form_data[target_id]
+        if target_id in self.values:
+            return self.values[target_id]
+
         request_id = uuid.uuid4().hex
         loop = asyncio.get_running_loop()
         future: asyncio.Future[Any] = loop.create_future()
@@ -175,9 +232,7 @@ class Session:
 
         try:
             result = await asyncio.wait_for(future, timeout=timeout)
-            if isinstance(result, bool):
-                return result
-            return "" if result is None else str(result)
+            return self._normalize_field_value(result)
         finally:
             self._pending.pop(request_id, None)
 

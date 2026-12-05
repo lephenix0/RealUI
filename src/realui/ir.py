@@ -28,6 +28,8 @@ _BOOL_PROP_NAMES: tuple[str, ...] = (
     "hidden",
     "checked",
     "mono",
+    "required",
+    "disabled",
 )
 
 # Clés de mise en forme extraites dans le dictionnaire `style` résolu de chaque nœud
@@ -369,12 +371,33 @@ def _evaluate_single_node(
         props["size"] = int(props.get("size", 20))
     elif node.tag == "input":
         props.setdefault("type", "text")
+        props.setdefault("required", False)
+        props.setdefault("disabled", False)
+    elif node.tag == "textarea":
+        raw_rows = props.get("rows", 4)
+        try:
+            props["rows"] = int(raw_rows) if str(raw_rows).strip() else 4
+        except (TypeError, ValueError):
+            props["rows"] = 4
+        props.setdefault("required", False)
+        props.setdefault("disabled", False)
+    elif node.tag == "select":
+        raw_val = props.get("value")
+        props["value"] = "" if raw_val is None else str(raw_val)
+        props.setdefault("required", False)
+        props.setdefault("disabled", False)
     elif node.tag == "button":
         props.setdefault("variant", "secondary")
+        props.setdefault("type", "button")
+        props.setdefault("disabled", False)
+    elif node.tag == "checkbox" or node.tag == "switch":
+        props.setdefault("checked", False)
+        props.setdefault("disabled", False)
     elif node.tag == "option":
         label = resolved_text or ""
         opt_value = str(props.get("value", label))
         props["value"] = opt_value
+        props.setdefault("disabled", False)
         opt_selected = (
             _resolve_bool_prop(node.props["selected"], ctx)
             if "selected" in node.props

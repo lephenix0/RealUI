@@ -56,6 +56,25 @@ def _resolve_target_screen(
     return project.default_screen
 
 
+def _sanitize_base_path(raw: str | None) -> str:
+    """
+    Valide et normalise le `root_path` ASGI (ex: `"/admin"`).
+    Rejette tout schéma externe, double slash ou caractère de contrôle.
+    """
+    cleaned = str(raw or "").strip().rstrip("/")
+    if not cleaned:
+        return ""
+    if (
+        not cleaned.startswith("/")
+        or cleaned.startswith("//")
+        or "://" in cleaned
+        or "\\" in cleaned
+        or any(ch in cleaned for ch in ('"', "'", "<", ">", "\r", "\n"))
+    ):
+        return ""
+    return cleaned
+
+
 def create_asgi_app(
     ui_file: Path,
     actions: dict[str, ActionHandler],
@@ -151,8 +170,9 @@ def create_asgi_app(
                     pass
 
     async def index(request: Request) -> HTMLResponse:
-        """Sert la page HTML compilée (SSR initial incluant @for, @if et composants `use`)."""
+        """Sert la page HTML compilée (SSR initial incluant @for, @if, composants et `root_path`)."""
         requested_screen = request.query_params.get("screen") or None
+        base_path = _sanitize_base_path(request.scope.get("root_path"))
         nonce = generate_csp_nonce()
         sec_headers = build_security_headers(security, nonce=nonce)
         try:
@@ -167,6 +187,7 @@ def create_asgi_app(
                     dev_mode=dev_mode,
                     initial_error=err,
                     csp_nonce=nonce,
+                    base_path=base_path,
                 )
                 return HTMLResponse(
                     error_page,
@@ -182,6 +203,7 @@ def create_asgi_app(
                 dev_mode=dev_mode,
                 context=_build_context(),
                 csp_nonce=nonce,
+                base_path=base_path,
             )
             return HTMLResponse(rendered, headers=sec_headers)
         except RealUISyntaxError as err:
@@ -192,6 +214,7 @@ def create_asgi_app(
                 dev_mode=dev_mode,
                 initial_error=err,
                 csp_nonce=nonce,
+                base_path=base_path,
             )
             return HTMLResponse(
                 error_page,
@@ -251,7 +274,7 @@ def create_asgi_app(
             headers=_static_headers({"Cache-Control": "public, max-age=3600"}),
         )
 
-    async def _render_session(session: Session) -> None:
+    async def _render_session(session: Session, *, base_path: str = "") -> None:
         """Recompile l'écran actif d'une session avec son contexte à jour."""
         doc = _load_doc()
         if doc.global_errors:
@@ -270,7 +293,7 @@ def create_asgi_app(
         target = _resolve_target_screen(doc, session.current_screen)
         session.current_screen = target
         html_fragment, css_text = compile_screen_fragment(
-            doc, screen_name=target, context=_build_context(session)
+            doc, screen_name=target, context=_build_context(session), base_path=base_path
         )
         await session.send_json(
             {
@@ -281,7 +304,11 @@ def create_asgi_app(
         )
 
     async def _navigate_session(
-        session: Session, screen_name: str | None, push_history: bool
+        session: Session,
+        screen_name: str | None,
+        push_history: bool,
+        *,
+        base_path: str = "",
     ) -> None:
         """Compile l'écran cible avec le contexte de la session et met à jour l'onglet."""
         try:
@@ -321,8 +348,10 @@ def create_asgi_app(
                 await session.notify(f"Écran introuvable : {screen_name}", tone="error")
             return
 
+        session.values.clear()
+        session.clear_form_data()
         html_fragment, css_text = compile_screen_fragment(
-            doc, screen_name=target, context=_build_context(session)
+            doc, screen_name=target, context=_build_context(session), base_path=base_path
         )
         session.current_screen = target
         await session.send_json(
@@ -427,6 +456,7 @@ def create_asgi_app(
 
         initial_screen = websocket.query_params.get("screen") or None
         resume_token = websocket.query_params.get("token") or ""
+        ws_base_path = _sanitize_base_path(websocket.scope.get("root_path"))
         resumed = (
             sessions.resume_session(
                 resume_token, ttl_seconds=security.session_resume_ttl_seconds
@@ -448,7 +478,7 @@ def create_asgi_app(
                     "screen": session.current_screen,
                 }
             )
-            await _render_session(session)
+            await _render_session(session, base_path=ws_base_path)
         else:
             if sessions.total_count >= security.max_active_sessions:
                 log_warn("Plafond de sessions actives atteint — connexion WS refusée (1013).")
@@ -458,10 +488,12 @@ def create_asgi_app(
             await websocket.accept()
 
             async def _nav_cb(screen_name: str, push_history: bool) -> None:
-                await _navigate_session(session, screen_name, push_history)
+                await _navigate_session(
+                    session, screen_name, push_history, base_path=ws_base_path
+                )
 
             async def _render_cb() -> None:
-                await _render_session(session)
+                await _render_session(session, base_path=ws_base_path)
 
             session = Session(
                 websocket,
@@ -478,7 +510,7 @@ def create_asgi_app(
                         res = hook(session)
                         if inspect.isawaitable(res):
                             await res
-                    await _render_session(session)
+                    await _render_session(session, base_path=ws_base_path)
                 except Exception as exc:
                     tb = traceback.format_exc()
                     log_error(f"Exception dans @ui.on_connect :\n{tb}")
@@ -527,6 +559,12 @@ def create_asgi_app(
                     if isinstance(req_id, str):
                         session.resolve_request(req_id, msg.get("value"))
 
+                elif msg_type == "input":
+                    # Synchronise la valeur d'un contrôle (`select`, `checkbox`, `switch`, `input`)
+                    target_id = msg.get("target")
+                    if isinstance(target_id, str) and target_id:
+                        session.set_input_value(target_id, msg.get("value"))
+
                 elif msg_type == "navigate":
                     if not rate_limiter.allow(session.id):
                         await session.notify(
@@ -536,7 +574,9 @@ def create_asgi_app(
                     target_screen = msg.get("screen") or None
                     push_history = bool(msg.get("push_history", True))
                     task = asyncio.create_task(
-                        _navigate_session(session, target_screen, push_history)
+                        _navigate_session(
+                            session, target_screen, push_history, base_path=ws_base_path
+                        )
                     )
                     running_tasks.add(task)
                     task.add_done_callback(running_tasks.discard)
@@ -548,7 +588,16 @@ def create_asgi_app(
                         )
                         continue
                     action_name = msg.get("action")
-                    arg = str(msg.get("arg", ""))
+                    raw_arg = msg.get("arg", "")
+                    if isinstance(raw_arg, bool):
+                        arg = "true" if raw_arg else "false"
+                    else:
+                        arg = "" if raw_arg is None else str(raw_arg)
+                    raw_values = msg.get("values")
+                    if isinstance(raw_values, dict):
+                        session.apply_form_values(raw_values)
+                    else:
+                        session.clear_form_data()
                     if isinstance(action_name, str) and action_name:
                         task = asyncio.create_task(
                             _execute_action(session, action_name, arg)
@@ -605,6 +654,7 @@ def create_asgi_app(
         Route("/_realui/fonts/{filename:path}", serve_bundled_font),
         Route("/_realui/assets/{filepath:path}", serve_user_asset),
         Route("/assets/{filepath:path}", serve_user_asset),
+        WebSocketRoute("/ws", websocket_endpoint),
         WebSocketRoute("/_realui/ws", websocket_endpoint),
     ]
 

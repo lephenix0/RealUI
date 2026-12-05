@@ -30,6 +30,7 @@ DARK_MODE_VARS = """
   --rui-text: #f8fafc;
   --rui-muted: #94a3b8;
   --rui-border: #334155;
+  --rui-danger: #f87171;
 """
 
 
@@ -98,6 +99,7 @@ def build_stylesheet(theme: dict[str, Any], styles: dict[str, dict[str, Any]]) -
   --rui-text: #0f172a;
   --rui-muted: #64748b;
   --rui-border: #e2e8f0;
+  --rui-danger: #dc2626;
   --rui-radius: {radius};
   --rui-font-sans: {font_sans};
   --rui-font-mono: {font_mono};

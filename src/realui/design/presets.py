@@ -94,7 +94,17 @@ html, body {
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--rui-text);
-  margin-bottom: -0.35rem;
+  margin-bottom: 0;
+}
+.rui-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+.rui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
 }
 .rui-input,
 .rui-textarea,
@@ -110,13 +120,32 @@ html, body {
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
-.rui-textarea { resize: vertical; min-height: 5.5rem; }
+.rui-textarea { resize: vertical; min-height: 88px; font-family: inherit; }
+.rui-select { cursor: pointer; }
+.rui-input:disabled,
+.rui-textarea:disabled,
+.rui-select:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
 .rui-input:focus-visible,
 .rui-textarea:focus-visible,
 .rui-select:focus-visible {
   border-color: var(--rui-primary);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--rui-primary) 22%, transparent);
 }
+.rui-field-invalid {
+  border-color: var(--rui-danger) !important;
+}
+.rui-field-invalid:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--rui-danger) 20%, transparent);
+}
+.rui-field-error {
+  font-size: 0.78rem;
+  color: var(--rui-danger);
+  margin-top: -0.1rem;
+}
+.rui-check,
 .rui-checkbox {
   display: inline-flex;
   align-items: center;
@@ -124,7 +153,9 @@ html, body {
   cursor: pointer;
   user-select: none;
   font-size: var(--rui-font-size);
+  color: var(--rui-text);
 }
+.rui-check-input,
 .rui-checkbox input[type="checkbox"] {
   width: 1.05rem;
   height: 1.05rem;
@@ -132,6 +163,65 @@ html, body {
   cursor: pointer;
   margin: 0;
 }
+.rui-check-label { line-height: 1.35; }
+.rui-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--rui-font-size);
+  color: var(--rui-text);
+}
+.rui-switch-input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+}
+.rui-switch-track {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 36px;
+  height: 20px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--rui-muted) 32%, transparent);
+  border: 1px solid var(--rui-border);
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.rui-switch-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transform: translateX(2px);
+  transition: transform 0.16s ease;
+}
+.rui-switch-input:checked + .rui-switch-track {
+  background: var(--rui-primary);
+  border-color: var(--rui-primary);
+}
+.rui-switch-input:checked + .rui-switch-track .rui-switch-thumb {
+  transform: translateX(18px);
+}
+.rui-switch-input:focus-visible + .rui-switch-track {
+  outline: 2px solid var(--rui-primary);
+  outline-offset: 2px;
+}
+.rui-switch-input:disabled + .rui-switch-track {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.rui-switch-input:disabled ~ .rui-switch-label {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.rui-switch-label { line-height: 1.35; }
 .rui-btn {
   position: relative;
   overflow: hidden;
@@ -150,6 +240,7 @@ html, body {
   transition: opacity 0.15s ease, transform 0.08s ease, box-shadow 0.15s ease, background-color 0.15s ease;
 }
 .rui-btn:active { transform: scale(0.98); }
+.rui-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 .rui-btn:focus-visible {
   outline: 2px solid var(--rui-primary);
   outline-offset: 2px;
@@ -742,5 +833,11 @@ html[data-preset="linear"] .rui-modal {
   border-radius: 10px;
   border: 1px solid var(--rui-border);
   box-shadow: 0 24px 48px rgba(0, 0, 0, 0.22);
+}
+html[data-preset="linear"] .rui-switch-track {
+  border: 1px solid var(--rui-border);
+}
+html[data-preset="linear"] .rui-field-invalid {
+  border-color: var(--rui-danger) !important;
 }
 """

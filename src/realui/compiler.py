@@ -194,8 +194,23 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
         )
 
     attrs: list[str] = []
-    if node.id is not None and node.type != "checkbox":
+    if node.id is not None and node.type not in ("checkbox", "switch"):
         attrs.append(f'id="{_esc(node.id)}"')
+
+    if node.type == "form":
+        # Conteneur de formulaire soumis en un seul événement WebSocket groupé
+        cls, inline = _build_classes_and_inline_style("rui-form", node.type, props)
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+        attrs.append('data-rui-form="1"')
+        if "action" in props and props["action"]:
+            attrs.append(f'data-action="{_esc(props["action"])}"')
+        attrs.append("novalidate")
+        children_html = "".join(
+            render_ir_node_html(child, preset=preset) for child in node.children
+        )
+        return f"<form {' '.join(attrs)}>{children_html}</form>"
 
     if node.type == "label":
         cls, inline = _build_classes_and_inline_style("rui-label", node.type, props)
@@ -207,60 +222,187 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
         return f"<label {' '.join(attrs)}>{_esc(text or '')}</label>"
 
     if node.type == "input":
-        cls, inline = _build_classes_and_inline_style("rui-input", node.type, props)
+        error_msg = str(props.get("error") or "").strip()
+        field_label = props.get("label")
+        base_cls = "rui-input rui-field-invalid" if error_msg else "rui-input"
+        cls, inline = _build_classes_and_inline_style(base_cls, node.type, props)
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
         attrs.append(f'type="{_esc(props.get("type", "text"))}"')
+        if node.id is not None:
+            attrs.append(f'name="{_esc(node.id)}"')
+            attrs.append(f'data-input-id="{_esc(node.id)}"')
         if "placeholder" in props:
             attrs.append(f'placeholder="{_esc(props["placeholder"])}"')
         if "value" in props:
             attrs.append(f'value="{_esc(props["value"])}"')
-        return f"<input {' '.join(attrs)} />"
+        if props.get("required") is True:
+            attrs.append("required")
+        if props.get("disabled") is True:
+            attrs.append("disabled")
+        if error_msg:
+            attrs.append('aria-invalid="true"')
+        control_html = f"<input {' '.join(attrs)} />"
+        if field_label is not None or error_msg:
+            for_attr = f' for="{_esc(node.id)}"' if node.id is not None else ""
+            label_html = (
+                f'<label class="rui-label"{for_attr}>{_esc(field_label)}</label>'
+                if field_label is not None
+                else ""
+            )
+            err_html = (
+                f'<span class="rui-field-error">{_esc(error_msg)}</span>'
+                if error_msg
+                else ""
+            )
+            return f'<div class="rui-field">{label_html}{control_html}{err_html}</div>'
+        return control_html
 
     if node.type == "textarea":
-        cls, inline = _build_classes_and_inline_style("rui-textarea", node.type, props)
+        error_msg = str(props.get("error") or "").strip()
+        field_label = props.get("label")
+        base_cls = (
+            "rui-input rui-textarea rui-field-invalid"
+            if error_msg
+            else "rui-input rui-textarea"
+        )
+        cls, inline = _build_classes_and_inline_style(base_cls, node.type, props)
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
+        if node.id is not None:
+            attrs.append(f'name="{_esc(node.id)}"')
+            attrs.append(f'data-input-id="{_esc(node.id)}"')
         if "placeholder" in props:
             attrs.append(f'placeholder="{_esc(props["placeholder"])}"')
-        if "rows" in props:
-            attrs.append(f'rows="{int(props["rows"])}"')
-        return f"<textarea {' '.join(attrs)}>{_esc(props.get('value', ''))}</textarea>"
+        attrs.append(f'rows="{int(props.get("rows", 4))}"')
+        if props.get("required") is True:
+            attrs.append("required")
+        if props.get("disabled") is True:
+            attrs.append("disabled")
+        if error_msg:
+            attrs.append('aria-invalid="true"')
+        control_html = f"<textarea {' '.join(attrs)}>{_esc(props.get('value', ''))}</textarea>"
+        if field_label is not None or error_msg:
+            for_attr = f' for="{_esc(node.id)}"' if node.id is not None else ""
+            label_html = (
+                f'<label class="rui-label"{for_attr}>{_esc(field_label)}</label>'
+                if field_label is not None
+                else ""
+            )
+            err_html = (
+                f'<span class="rui-field-error">{_esc(error_msg)}</span>'
+                if error_msg
+                else ""
+            )
+            return f'<div class="rui-field">{label_html}{control_html}{err_html}</div>'
+        return control_html
 
     if node.type == "select":
-        cls, inline = _build_classes_and_inline_style("rui-select", node.type, props)
+        error_msg = str(props.get("error") or "").strip()
+        field_label = props.get("label")
+        base_cls = (
+            "rui-input rui-select rui-field-invalid"
+            if error_msg
+            else "rui-input rui-select"
+        )
+        cls, inline = _build_classes_and_inline_style(base_cls, node.type, props)
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
+        if node.id is not None:
+            attrs.append(f'name="{_esc(node.id)}"')
+            attrs.append(f'data-input-id="{_esc(node.id)}"')
+        if "action" in props and props["action"]:
+            attrs.append(f'data-change-action="{_esc(props["action"])}"')
+        if props.get("required") is True:
+            attrs.append("required")
+        if props.get("disabled") is True:
+            attrs.append("disabled")
+        if error_msg:
+            attrs.append('aria-invalid="true"')
         options_html = "".join(
             render_ir_node_html(child, preset=preset) for child in node.children
         )
-        return f"<select {' '.join(attrs)}>{options_html}</select>"
+        control_html = f"<select {' '.join(attrs)}>{options_html}</select>"
+        for_attr = f' for="{_esc(node.id)}"' if node.id is not None else ""
+        label_html = (
+            f'<label class="rui-label"{for_attr}>{_esc(field_label)}</label>'
+            if field_label is not None
+            else ""
+        )
+        err_html = (
+            f'<span class="rui-field-error">{_esc(error_msg)}</span>'
+            if error_msg
+            else ""
+        )
+        return f'<div class="rui-field">{label_html}{control_html}{err_html}</div>'
 
     if node.type == "option":
         opt_value = str(props.get("value", text or ""))
         sel_attr = " selected" if props.get("selected") is True else ""
-        return f'<option value="{_esc(opt_value)}"{sel_attr}>{_esc(text or "")}</option>'
+        dis_attr = " disabled" if props.get("disabled") is True else ""
+        return f'<option value="{_esc(opt_value)}"{sel_attr}{dis_attr}>{_esc(text or "")}</option>'
 
     if node.type == "checkbox":
-        cls, inline = _build_classes_and_inline_style("rui-checkbox", node.type, props)
+        cls, inline = _build_classes_and_inline_style(
+            "rui-check rui-checkbox", node.type, props
+        )
         wrapper_attrs = [f'class="{cls}"']
         if inline:
             wrapper_attrs.append(f'style="{inline}"')
 
-        input_attrs = ['type="checkbox"']
+        input_attrs = ['type="checkbox"', 'class="rui-check-input"', 'data-bool-input="1"']
         if node.id is not None:
             input_attrs.append(f'id="{_esc(node.id)}"')
+            input_attrs.append(f'name="{_esc(node.id)}"')
+            input_attrs.append(f'data-input-id="{_esc(node.id)}"')
+        if "action" in props and props["action"]:
+            input_attrs.append(f'data-change-action="{_esc(props["action"])}"')
         if props.get("checked") is True:
             input_attrs.append("checked")
+        if props.get("disabled") is True:
+            input_attrs.append("disabled")
 
         return (
             f"<label {' '.join(wrapper_attrs)}>"
             f"<input {' '.join(input_attrs)} />"
-            f"<span>{_esc(text or '')}</span>"
+            f'<span class="rui-check-label">{_esc(text or "")}</span>'
             f"</label>"
+        )
+
+    if node.type == "switch":
+        cls, inline = _build_classes_and_inline_style("rui-switch", node.type, props)
+        wrapper_attrs = [f'class="{cls}"']
+        if inline:
+            wrapper_attrs.append(f'style="{inline}"')
+
+        input_attrs = [
+            'type="checkbox"',
+            'role="switch"',
+            'class="rui-switch-input"',
+            'data-bool-input="1"',
+        ]
+        if node.id is not None:
+            input_attrs.append(f'id="{_esc(node.id)}"')
+            input_attrs.append(f'name="{_esc(node.id)}"')
+            input_attrs.append(f'data-input-id="{_esc(node.id)}"')
+        if "action" in props and props["action"]:
+            input_attrs.append(f'data-change-action="{_esc(props["action"])}"')
+        if props.get("checked") is True:
+            input_attrs.append("checked")
+        if props.get("disabled") is True:
+            input_attrs.append("disabled")
+
+        return (
+            f"<label {' '.join(wrapper_attrs)}>"
+            f"<input {' '.join(input_attrs)} />"
+            '<span class="rui-switch-track" aria-hidden="true">'
+            '<span class="rui-switch-thumb"></span>'
+            "</span>"
+            f'<span class="rui-switch-label">{_esc(text or "")}</span>'
+            "</label>"
         )
 
     if node.type == "button":
@@ -268,7 +410,10 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
-        attrs.append('type="button"')
+        btn_type = str(props.get("type", "button"))
+        attrs.append(f'type="{_esc(btn_type)}"')
+        if props.get("disabled") is True:
+            attrs.append("disabled")
         if "action" in props:
             attrs.append(f'data-action="{_esc(props["action"])}"')
         if "arg" in props:
@@ -587,7 +732,20 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
     return f"<{html_tag} {' '.join(attrs)}>{''.join(content_parts)}</{html_tag}>"
 
 
-def render_screen_html(screen_ir: UIScreenIR) -> tuple[str, str]:
+def _prefix_internal_urls(css: str, base_path: str) -> str:
+    """Préfixe les URLs internes `/_realui/...` et `/assets/...` dans le CSS lorsque monté sous `base_path`."""
+    if not base_path:
+        return css
+    clean = base_path.rstrip("/")
+    return (
+        css.replace('url("/_realui/', f'url("{clean}/_realui/')
+        .replace('url("/assets/', f'url("{clean}/assets/')
+    )
+
+
+def render_screen_html(
+    screen_ir: UIScreenIR, *, base_path: str = ""
+) -> tuple[str, str]:
     """Rend un UIScreenIR abstrait en fragment (HTML, CSS) pour le navigateur."""
     if screen_ir.root is None:
         body_html = (
@@ -599,6 +757,7 @@ def render_screen_html(screen_ir: UIScreenIR) -> tuple[str, str]:
         body_html = render_ir_node_html(screen_ir.root, preset=preset)
 
     stylesheet = build_stylesheet(screen_ir.theme, screen_ir.styles) + "\n" + RUNTIME_CSS
+    stylesheet = _prefix_internal_urls(stylesheet, base_path)
     return body_html, stylesheet
 
 
@@ -606,10 +765,12 @@ def compile_screen_fragment(
     doc: Document | RealUIProject,
     screen_name: str | None = None,
     context: dict[str, Any] | None = None,
+    *,
+    base_path: str = "",
 ) -> tuple[str, str]:
     """Évalue l'AST (fichier unique ou projet modulaire) vers l'IR universel puis le rend en HTML/CSS."""
     screen_ir = evaluate_screen(doc, screen_name=screen_name, context=context)
-    return render_screen_html(screen_ir)
+    return render_screen_html(screen_ir, base_path=base_path)
 
 
 def compile_document(
@@ -620,17 +781,19 @@ def compile_document(
     initial_error: RealUISyntaxError | None = None,
     context: dict[str, Any] | None = None,
     csp_nonce: str | None = None,
+    base_path: str = "",
 ) -> str:
-    """Assemble la page HTML complète incluant favicon SVG, preset, densité et mode clair/sombre."""
+    """Assemble la page HTML complète incluant favicon SVG, preset, densité, base_path et mode clair/sombre."""
+    clean_base = base_path.rstrip("/")
     if doc is not None and initial_error is None:
         meta = resolve_theme_meta(doc.theme)
         body_html, stylesheet = compile_screen_fragment(
-            doc, screen_name=screen_name, context=context
+            doc, screen_name=screen_name, context=context, base_path=clean_base
         )
     else:
         meta = {"preset": "real", "mode": "auto", "density": "comfortable"}
         body_html = ""
-        stylesheet = RUNTIME_CSS
+        stylesheet = _prefix_internal_urls(RUNTIME_CSS, clean_base)
 
     overlay_class = "" if initial_error else "rui-hidden"
     err_loc = (
@@ -661,12 +824,12 @@ def compile_document(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <link rel="icon" type="image/svg+xml" href="/_realui/logo.svg" />
+  <link rel="icon" type="image/svg+xml" href="{_esc(clean_base)}/_realui/logo.svg" />
   <title>{_esc(page_title)}</title>
   {theme_init_script}
   <style id="rui-styles">{stylesheet}</style>
 </head>
-<body>
+<body data-base-path="{_esc(clean_base)}">
   <div id="rui-root">{body_html}</div>
   <div id="rui-toast-container"></div>
   <div id="rui-offline-banner" class="rui-offline-banner rui-hidden" role="status" aria-live="polite">
@@ -681,6 +844,6 @@ def compile_document(
       <div id="rui-error-msg" class="rui-error-msg">{err_msg}</div>
     </div>
   </div>
-  <script src="/_realui/realui.js" data-dev="{str(dev_mode).lower()}"{nonce_attr}></script>
+  <script src="{_esc(clean_base)}/_realui/realui.js" data-dev="{str(dev_mode).lower()}"{nonce_attr}></script>
 </body>
 </html>"""

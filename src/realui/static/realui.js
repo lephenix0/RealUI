@@ -8,6 +8,10 @@
 
   const scriptTag = document.currentScript;
   const isDevMode = Boolean(scriptTag && scriptTag.dataset.dev === "true");
+  const BASE_PATH = (
+    (document.body && document.body.dataset.basePath) ||
+    ""
+  ).replace(/\/+$/, "");
   const SESSION_TOKEN_KEY = "rui-session-token";
   const BACKOFF_STEPS_MS = [500, 1000, 2000, 4000, 5000];
 
@@ -149,7 +153,8 @@
     const el = document.getElementById(msg.target);
     if (!el) return;
 
-    const visibilityTarget = el.closest(".rui-checkbox") || el;
+    const visibilityTarget =
+      el.closest(".rui-check, .rui-checkbox, .rui-switch, .rui-field") || el;
 
     switch (msg.op) {
       case "set_text":
@@ -328,7 +333,7 @@
     const storedToken = getStoredSessionToken();
     if (storedToken) params.set("token", storedToken);
     const queryStr = params.toString();
-    const wsUrl = `${protocol}//${window.location.host}/_realui/ws${
+    const wsUrl = `${protocol}//${window.location.host}${BASE_PATH}/ws${
       queryStr ? `?${queryStr}` : ""
     }`;
 
@@ -503,7 +508,7 @@
     }
 
     const actionEl = event.target.closest("[data-action]");
-    if (actionEl) {
+    if (actionEl && !actionEl.matches("form[data-rui-form]")) {
       if (!ensureConnectedForInteraction()) return;
       sendJson({
         type: "event",
@@ -523,6 +528,68 @@
         type: "navigate",
         screen: navEl.dataset.navigate,
         push_history: true,
+      });
+    }
+  });
+
+  // Soumission groupée des formulaires `form[data-rui-form="1"]` en un seul message WS
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest('form[data-rui-form="1"]');
+    if (!form) return;
+    event.preventDefault();
+
+    const formAction = form.dataset.action || "";
+    if (!formAction) return;
+    if (!ensureConnectedForInteraction()) return;
+
+    const collectedValues = {};
+    form.querySelectorAll("[data-input-id]").forEach((fieldEl) => {
+      const key = fieldEl.dataset.inputId;
+      if (!key) return;
+      if (fieldEl.type === "checkbox") {
+        collectedValues[key] = Boolean(fieldEl.checked);
+      } else {
+        collectedValues[key] = fieldEl.value;
+      }
+    });
+
+    sendJson({
+      type: "event",
+      event: "submit",
+      action: formAction,
+      target: form.id || "",
+      values: collectedValues,
+    });
+  });
+
+  // Synchronisation immédiate des changements sur `select`, `checkbox` et `switch`
+  document.addEventListener("change", (event) => {
+    const el = event.target.closest(
+      'select[data-input-id], input[type="checkbox"][data-input-id]'
+    );
+    if (!el) return;
+
+    const inputId = el.dataset.inputId || "";
+    if (!inputId) return;
+    const val = el.type === "checkbox" ? Boolean(el.checked) : el.value;
+
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      sendJson({
+        type: "input",
+        target: inputId,
+        value: val,
+      });
+    }
+
+    const changeAction = el.dataset.changeAction;
+    if (changeAction) {
+      if (!ensureConnectedForInteraction()) return;
+      sendJson({
+        type: "event",
+        event: "change",
+        action: changeAction,
+        target: inputId,
+        arg: val,
       });
     }
   });

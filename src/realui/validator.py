@@ -34,14 +34,17 @@ COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
     "text": (False, {"size", "weight", "tone", "mono"}),
     "label": (False, {"for", "size", "weight", "tone"}),
     "badge": (False, {"size", "weight", "tone", "variant", "mono"}),
-    "input": (False, {"type", "placeholder", "value"}),
-    "textarea": (False, {"placeholder", "value", "rows"}),
-    "select": (True, {"value"}),
-    "option": (False, {"value", "selected"}),
-    "checkbox": (False, {"checked"}),
-    "button": (False, {"action", "variant", "navigate", "arg"}),
+    "input": (False, {"type", "label", "placeholder", "value", "required", "disabled", "error"}),
+    "textarea": (False, {"label", "placeholder", "value", "rows", "required", "disabled", "error"}),
+    "select": (True, {"label", "value", "action", "required", "disabled", "error"}),
+    "option": (False, {"value", "selected", "disabled"}),
+    "checkbox": (False, {"checked", "action", "disabled"}),
+    "switch": (False, {"checked", "action", "disabled"}),
+    "button": (False, {"action", "variant", "navigate", "arg", "type", "disabled"}),
     "icon": (False, {"size"}),
     "use": (False, set()),
+    # Formulaires groupés
+    "form": (True, {"action"}),
     # Composants SaaS structurants (barre latérale, tableau de données, onglets, modale)
     "shell": (True, set()),
     "sidebar": (True, {"title", "subtitle", "width", "collapsible"}),
@@ -71,6 +74,8 @@ BOOL_PROPS: set[str] = {
     "hover",
     "compact",
     "open",
+    "required",
+    "disabled",
 }
 
 ENUM_VALUES: dict[str, set[str]] = {
@@ -95,6 +100,7 @@ TAG_ENUM_VALUES: dict[tuple[str, str], set[str]] = {
     ("cell", "tone"): {"default", "muted", "primary", "danger"},
     ("tabs", "variant"): {"underline", "pills"},
     ("modal", "size"): {"sm", "md", "lg"},
+    ("button", "type"): {"button", "submit", "reset"},
 }
 
 
@@ -399,14 +405,27 @@ def _validate_node(
             node.col,
         )
 
-    # Texte obligatoire pour les feuilles de navigation et de tableau
-    if node.tag in ("nav_item", "col", "table_empty") and not (node.text or "").strip():
+    # Texte obligatoire pour les feuilles de navigation, tableaux et contrôles de choix
+    if node.tag in ("nav_item", "col", "table_empty", "option", "checkbox", "switch") and not (
+        node.text or ""
+    ).strip():
         raise RealUISyntaxError(
             f"Le composant '{node.tag}' attend un libellé texte non vide.",
             doc.filename,
             node.line,
             node.col,
         )
+
+    # Identifiant obligatoire sur les contrôles de formulaire interactifs
+    if node.tag in ("textarea", "select", "checkbox", "switch"):
+        ctrl_id = node.props.get("id")
+        if not isinstance(ctrl_id, str) or not ctrl_id.strip():
+            raise RealUISyntaxError(
+                f"Le composant '{node.tag}' requiert un attribut 'id' non vide.",
+                doc.filename,
+                node.line,
+                node.col,
+            )
 
     # Attributs obligatoires sur `tab` et `modal`
     if node.tag == "tab":

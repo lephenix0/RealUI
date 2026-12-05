@@ -20,6 +20,41 @@ from realui.server import ActionHandler, create_asgi_app
 from realui.session import SessionManager
 
 
+class _RealUIASGIApp:
+    """
+    Adaptateur hybride ASGI rétrocompatible :
+      - utilisable directement comme application ASGI (`app.asgi_app`),
+      - ou appelable comme fabrique (`app.mount("/admin", ui.asgi_app())` / `ui.asgi_app(dev_mode=True)`).
+    """
+
+    def __init__(self, factory: Callable[..., Starlette]) -> None:
+        self._factory = factory
+        self._default_app: Starlette | None = None
+
+    def _get_default(self) -> Starlette:
+        if self._default_app is None:
+            self._default_app = self._factory(dev_mode=False)
+        return self._default_app
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        # Appel ASGI standard `(scope, receive, send)`
+        if (
+            len(args) == 3
+            and not kwargs
+            and isinstance(args[0], dict)
+            and "type" in args[0]
+        ):
+            return self._get_default()(*args)
+
+        # Appel fabrique `ui.asgi_app()` ou `ui.asgi_app(dev_mode=True)`
+        if len(args) == 1 and isinstance(args[0], bool) and "dev_mode" not in kwargs:
+            return self._factory(dev_mode=args[0])
+        return self._factory(dev_mode=bool(kwargs.get("dev_mode", False)))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._get_default(), name)
+
+
 class RealUI:
     """Façade principale du framework Real UI (état global, actions, broadcast, lancement)."""
 
@@ -159,9 +194,8 @@ class RealUI:
         """Retourne le nombre de sessions actuellement connectées."""
         return self._sessions.count
 
-    @property
-    def asgi_app(self) -> Starlette:
-        """Expose l'application ASGI pour l'intégrer dans FastAPI, Starlette ou Django."""
+    def _build_asgi_app(self, *, dev_mode: bool = False) -> Starlette:
+        """Construit une application ASGI Starlette prête à être montée sous n'importe quel préfixe."""
         if self._ui_file is None:
             raise RuntimeError("Appelez ui.load('app.realui') avant d'utiliser asgi_app.")
         return create_asgi_app(
@@ -171,13 +205,24 @@ class RealUI:
             shared_state=self.state,
             on_connect_handlers=self._on_connect_handlers,
             title=self._title,
-            dev_mode=False,
+            dev_mode=dev_mode,
             security_config=self.security,
             global_guards=self._global_guards,
             action_guards=self._action_guards,
             fallback_action=self._fallback_action,
             theme_overrides=self._theme_overrides,
         )
+
+    @property
+    def asgi_app(self) -> Any:
+        """
+        Expose l'application ASGI pour l'intégrer dans FastAPI, Starlette ou Django.
+        Supporte à la fois `app.mount("/admin", ui.asgi_app())` (avec `dev_mode=False` par défaut)
+        et l'accès direct `ui.asgi_app`.
+        """
+        if self._ui_file is None:
+            raise RuntimeError("Appelez ui.load('app.realui') avant d'utiliser asgi_app.")
+        return _RealUIASGIApp(self._build_asgi_app)
 
     def run(
         self,
