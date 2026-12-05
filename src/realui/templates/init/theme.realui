@@ -1,0 +1,17 @@
+// Thème global Real UI — généré par `realui init` (100 % local, zéro dépendance externe)
+theme {
+  preset: "__PRESET__"
+  primary: "#6366F1"
+  font: "__FONT__"
+  font_mono: "cascadia"
+  density: "comfortable"
+  mode: "auto"
+}
+
+// Style global partagé entre tous les écrans et composants
+style panel {
+  padding: "lg"
+  background: "surface"
+  border: true
+  rounded: "lg"
+}

@@ -1,0 +1,26 @@
+// Écran d'accueil généré par `realui init`
+screen home {
+  shell {
+    use "sidebar"
+    column {
+      header align="between" {
+        row {
+          icon "home" size=20
+          title "Bienvenue sur Real UI" size="lg" weight="bold"
+        }
+        button "Thème" action="toggle_theme" variant="secondary"
+      }
+
+      body layout="column" gap=4 padding="lg" {
+        card apply="panel" {
+          title "Votre interface modulaire est prête" size="md" weight="bold"
+          text "Modifiez les fichiers .realui dans ui/ puis prévisualisez en direct avec `realui preview ui`." tone="muted" size="sm"
+          row align="start" {
+            button "Tester l'aperçu" action="ping" variant="primary"
+            button "Basculer le thème" action="toggle_theme" variant="secondary"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+// Thème global de la vitrine SaaS embarquée (`realui demo`)
+theme {
+  preset: "linear"
+  primary: "#6366F1"
+  font: "inter"
+  font_mono: "cascadia"
+  density: "comfortable"
+  mode: "auto"
+}
+
+// Panneau partagé entre les écrans et onglets de la démo
+style panel {
+  padding: "lg"
+  background: "surface"
+  border: true
+  rounded: "lg"
+}

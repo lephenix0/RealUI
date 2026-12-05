@@ -34,4 +34,16 @@ realui = "realui.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-realui = ["static/*", "static/fonts/*"]
+realui = [
+    "static/*",
+    "static/fonts/*",
+    "templates/init/*",
+    "templates/init/components/*",
+    "templates/init/screens/*",
+    "demo_app/ui/*",
+    "demo_app/ui/components/*",
+    "demo_app/ui/screens/*",
+    "editor_extension/*",
+    "editor_extension/icons/*",
+    "editor_extension/syntaxes/*",
+]

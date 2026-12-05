@@ -1,0 +1,7 @@
+// Barre latérale de la vitrine SaaS embarquée
+component app_sidebar {
+  sidebar title="Real UI Démo" subtitle="Vitrine SaaS locale" width="md" collapsible=true {
+    nav_item "Tableau de bord" icon="home" navigate="dashboard" badge="{orders_count}" active="{is_dashboard}"
+    nav_item "Paramètres" icon="settings" navigate="settings" active="{is_settings}"
+  }
+}

@@ -1,7 +1,7 @@
 // Thème global du projet modulaire (preset Linear + Inter + Cascadia Mono)
 theme {
   preset: "linear"
-  primary: "#6366F1"
+  primary: "#07dc79ff"
   font: "inter"
   font_mono: "cascadia"
   density: "comfortable"

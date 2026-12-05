@@ -1,0 +1,33 @@
+{
+  "name": "realui-language",
+  "displayName": "Real UI Language",
+  "description": "Coloration syntaxique et icone officielle pour les fichiers .realui",
+  "version": "1.0.0",
+  "publisher": "realui",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Programming Languages"],
+  "icon": "icons/realui.svg",
+  "contributes": {
+    "languages": [
+      {
+        "id": "realui",
+        "aliases": ["Real UI", "realui"],
+        "extensions": [".realui"],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/realui.svg",
+          "dark": "./icons/realui.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "realui",
+        "scopeName": "source.realui",
+        "path": "./syntaxes/realui.tmLanguage.json"
+      }
+    ]
+  }
+}

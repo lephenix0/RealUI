@@ -34,6 +34,10 @@ class RealUI:
         self.security: SecurityConfig = SecurityConfig()
         # Callbacks exécutés à l'ouverture de chaque nouvelle session WebSocket (@ui.on_connect)
         self._on_connect_handlers: list[ActionHandler] = []
+        # Repli optionnel lorsqu'une action n'a pas de handler enregistré (utilisé par `realui preview`)
+        self._fallback_action: Callable[..., Any] | None = None
+        # Surcharges de thème en mémoire (ex: `--preset` sur `realui demo`) sans écrire sur disque
+        self._theme_overrides: dict[str, Any] = {}
         self._sessions = SessionManager()
         # État partagé accessible dans tous les fichiers .realui (@for, @if, {var})
         self.state: dict[str, Any] = {}
@@ -78,6 +82,14 @@ class RealUI:
         """Décorateur enregistrant un callback exécuté à la connexion de chaque session."""
         self._on_connect_handlers.append(fn)
         return fn
+
+    def set_fallback_action(self, fn: Callable[..., Any]) -> None:
+        """Définit un gestionnaire de repli appelé pour toute action non enregistrée."""
+        self._fallback_action = fn
+
+    def set_theme_overrides(self, **kwargs: Any) -> None:
+        """Applique des surcharges de thème en mémoire sans modifier les fichiers sources."""
+        self._theme_overrides.update(kwargs)
 
     def action(
         self,
@@ -163,6 +175,8 @@ class RealUI:
             security_config=self.security,
             global_guards=self._global_guards,
             action_guards=self._action_guards,
+            fallback_action=self._fallback_action,
+            theme_overrides=self._theme_overrides,
         )
 
     def run(
@@ -207,6 +221,8 @@ class RealUI:
             security_config=self.security,
             global_guards=self._global_guards,
             action_guards=self._action_guards,
+            fallback_action=self._fallback_action,
+            theme_overrides=self._theme_overrides,
         )
         elapsed_ms = max(1, int((time.perf_counter() - start_time) * 1000))
 

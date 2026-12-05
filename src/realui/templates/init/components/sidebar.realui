@@ -1,0 +1,7 @@
+// Barre latérale minimaliste réutilisable dans tous vos écrans
+component sidebar {
+  sidebar title="Real UI" subtitle="Interface locale" width="md" collapsible=true {
+    nav_item "Accueil" icon="home" navigate="home" active=true
+    nav_item "Tester une action" icon="layers" action="ping" badge="Aperçu"
+  }
+}

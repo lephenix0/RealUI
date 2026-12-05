@@ -67,6 +67,8 @@ def create_asgi_app(
     security_config: SecurityConfig | None = None,
     global_guards: list[Callable[..., Any]] | None = None,
     action_guards: dict[str, list[Callable[..., Any]]] | None = None,
+    fallback_action: Callable[[Session, str], Awaitable[Any] | Any] | None = None,
+    theme_overrides: dict[str, Any] | None = None,
 ) -> Starlette:
     """
     Construit l'application ASGI Starlette prête pour le mode autonome
@@ -82,6 +84,7 @@ def create_asgi_app(
     app_action_guards: dict[str, list[Callable[..., Any]]] = {
         name: list(guards) for name, guards in (action_guards or {}).items()
     }
+    overrides = dict(theme_overrides or {})
     rate_limiter = SlidingWindowRateLimiter(
         max_events=security.rate_limit_max_events,
         window_seconds=security.rate_limit_window_seconds,
@@ -100,10 +103,15 @@ def create_asgi_app(
         return headers
 
     def _load_doc() -> RealUIProject:
-        """Charge le projet Real UI (rechargé à chaque requête en dev, mis en cache en prod)."""
+        """
+        Charge le projet Real UI (rechargé à chaque requête en dev, mis en cache en prod)
+        et applique en mémoire d'éventuelles surcharges de thème (`theme_overrides`).
+        """
         nonlocal cached_doc
         if dev_mode or cached_doc is None:
             cached_doc = load_project(ui_file)
+            if overrides:
+                cached_doc.theme = {**cached_doc.theme, **overrides}
         return cached_doc
 
     def _build_context(session: Session | None = None) -> dict[str, Any]:
@@ -209,8 +217,12 @@ def create_asgi_app(
             headers=_static_headers({"Cache-Control": "public, max-age=86400"}),
         )
 
-    # Cherche le dossier `assets/` à la racine du projet (parent de `app.realui` ou parent de `ui/`)
-    user_assets_dir = (ui_file.parent / "assets").resolve()
+    # Cherche le dossier `assets/` dans `ui/assets/` s'il existe, sinon à la racine parente
+    user_assets_dir = (
+        (ui_file / "assets").resolve()
+        if ui_file.is_dir() and (ui_file / "assets").is_dir()
+        else (ui_file.parent / "assets").resolve()
+    )
 
     async def serve_bundled_font(request: Request) -> Response:
         """Sert les polices `.woff2` embarquées avec protection anti-Path Traversal."""
@@ -329,9 +341,19 @@ def create_asgi_app(
         Exécute une action déclarée par `@ui.action` ou `@router.action`
         après vérification de tous les gardes d'autorisation associés.
         Injecte toujours `session.arg`, et transmet aussi `arg` en paramètre si la fonction l'accepte.
+        En mode aperçu (`fallback_action`), une action non branchée déclenche le repli propre.
         """
         handler = actions.get(action_name)
         if handler is None:
+            if fallback_action is not None:
+                session.arg = arg
+                try:
+                    res = fallback_action(session, action_name)
+                    if inspect.isawaitable(res):
+                        await res
+                except Exception as exc:
+                    log_error(f"Exception dans fallback_action '{action_name}' : {exc}")
+                return
             log_warn(f"Action non enregistrée ignorée : '{action_name}'")
             if dev_mode:
                 await session.notify(f"Action inconnue : {action_name}", tone="error")
