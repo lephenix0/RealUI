@@ -1,16 +1,16 @@
 # Real UI
 
-**A local-first, zero-NPM declarative UI framework for Python.**
+**Declarative UI framework for Python backends. Write `.realui`, compile to the web — zero HTML, CSS, or JavaScript to write.**
 
 Website: [lephenix0.github.io/RealUI](https://lephenix0.github.io/RealUI/) · Source: [github.com/lephenix0/RealUI](https://github.com/lephenix0/RealUI)
 
-Build clean SaaS dashboards, internal tools, and real-time web interfaces using readable `.realui` files and pure Python—with zero Node.js, zero build step, embedded fonts/icons, strict CSP security, and native ASGI prefix mounting.
+Write your interface in readable `.realui` files and your business logic in Python—zero HTML, zero CSS, and zero JavaScript to write. Real UI compiles `.realui` into a pure JSON IR and then to the web (compiled HTML/CSS plus a lightweight, CSP-hardened client runtime), with zero Node.js, zero NPM, zero build step, embedded fonts/icons, and native ASGI prefix mounting.
 
 ## Highlights
 
 - **Zero frontend toolchain**: No Node.js, NPM, Vite, or CDN dependencies. Everything runs from a lightweight Python package (`starlette`, `uvicorn`, `websockets`, `watchfiles`).
 - **Declarative `.realui` syntax**: Strict 2-space indentation, `@for` / `@if` control flow, reusable `component` / `use` blocks, and automatic per-file CSS scoping.
-- **Pure JSON IR**: Evaluates screens into a platform-agnostic `UIScreenIR` (`to_dict()`) cleanly separated from HTML/CSS rendering.
+- **Pure JSON IR & web compilation**: Compiles `.realui` screens into a platform-agnostic `UIScreenIR` (`to_dict()`), then outputs compiled HTML/CSS paired with a lightweight, hardened client runtime.
 - **SaaS-ready components**: `shell`, collapsible `sidebar`, `sidebar_footer`, `avatar`, `nav_item`, `table`, `tabs`, `modal`, `code` (with copy button), and grouped forms (`form`, `input`, `select`, `textarea`, `checkbox`, `switch`) with inline errors.
 - **Built-in presets**: `linear` (default), `material`, and `real`, with light/dark/auto themes and bundled `.woff2` fonts (`Inter`, `Roboto Flex`, `Cascadia Mono`).
 - **Secure by default**: Strict per-request CSP nonces (zero inline JS), XSS escaping, WebSocket Origin validation (anti-CSWSH), path traversal guards, rate limiting, and `@ui.guard` / `@router.guard`.

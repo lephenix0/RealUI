@@ -11,18 +11,18 @@
       nav_quickstart: "Quickstart",
       nav_roadmap: "Roadmap",
       hero_badge: "Open-Source • Apache-2.0 • Python 3.11+",
-      hero_title_main: "Declarative UI for Python.",
-      hero_title_sub: "Pure JSON IR. Zero JS boilerplate.",
+      hero_title_main: "Declarative UI for Python backends.",
+      hero_title_sub: "Write .realui, compile to the web.",
       hero_subtitle:
-        "Strict CSP rendering, isolated multi-user WebSocket sessions, and a bundled design system—with zero Node.js, zero NPM, and zero build step.",
+        "Zero HTML, CSS, or JavaScript to write. Real UI compiles .realui to a pure JSON IR and then to the web (compiled HTML/CSS + a lightweight, CSP-hardened client runtime), with zero Node.js, zero NPM, and zero build step.",
       cta_quickstart: "Quickstart",
       cta_github: "View on GitHub",
       copy_label: "Copy",
       copied_label: "Copied!",
       syntax_eyebrow: "Code vs Interface",
-      syntax_title: "Readable declarations compiled into a hardened UI.",
+      syntax_title: "Readable declarations compiled to the web.",
       syntax_desc:
-        "Write structured .realui screens and bind Python async actions cleanly—no template strings, no inline scripts, no frontend bundler.",
+        "Write only your .realui screens and Python async actions—zero HTML, zero CSS, and zero JavaScript to write. Real UI compiles to a pure JSON IR, then to HTML/CSS with a lightweight client runtime.",
       preview_to_light: "Light Preview",
       preview_to_dark: "Dark Preview",
       mock_invoices: "Invoices",
@@ -48,10 +48,10 @@
         "Every layer is engineered for predictable rendering, zero external runtime dependencies, and strict default security.",
       f1_title: "Pure JSON IR",
       f1_desc:
-        "Strict separation between .realui declarations, the platform-agnostic JSON Intermediate Representation, and HTML/CSS output.",
+        "Compiles .realui declarations into a platform-agnostic JSON IR, then outputs compiled HTML/CSS paired with a lightweight, hardened client runtime.",
       f2_title: "Strict CSP & Security",
       f2_desc:
-        "Zero inline JavaScript, automatic XSS escaping, WebSocket rate limiting and payload caps, and per-user isolated sessions.",
+        "Strict CSP nonces with zero inline JS, automatic XSS escaping, WebSocket rate limiting and payload caps, and per-user isolated sessions.",
       f3_title: "Offline-First",
       f3_desc:
         "Variable fonts (Inter, Roboto Flex, Cascadia Mono) and SVG icons are bundled directly—works cleanly without CDNs or internet.",
@@ -100,18 +100,18 @@
       nav_quickstart: "Démarrage",
       nav_roadmap: "Roadmap",
       hero_badge: "Open-Source • Apache-2.0 • Python 3.11+",
-      hero_title_main: "UI déclarative pour Python.",
-      hero_title_sub: "IR JSON pur. Zéro JS à écrire.",
+      hero_title_main: "UI déclarative pour backends Python.",
+      hero_title_sub: "Écrivez en .realui, compilez vers le web.",
       hero_subtitle:
-        "Rendu CSP strict, sessions WebSocket isolées par utilisateur et design system embarqué — sans Node.js, sans NPM ni étape de build.",
+        "Zéro HTML, zéro CSS et zéro JavaScript à écrire. Real UI compile .realui en IR JSON pur puis vers le web (HTML/CSS compilés + runtime client léger sous CSP stricte), sans Node.js, sans NPM ni étape de build.",
       cta_quickstart: "Démarrer",
       cta_github: "Voir sur GitHub",
       copy_label: "Copier",
       copied_label: "Copié !",
       syntax_eyebrow: "Code vs Interface",
-      syntax_title: "Des déclarations lisibles compilées en interface durcie.",
+      syntax_title: "Des déclarations lisibles compilées vers le web.",
       syntax_desc:
-        "Écrivez des écrans .realui structurés et reliez vos actions async Python proprement — zéro template HTML, zéro script inline.",
+        "Écrivez uniquement vos écrans .realui et vos actions async Python — zéro HTML, zéro CSS et zéro JavaScript à écrire. Real UI compile vers un IR JSON pur puis vers le web (HTML/CSS compilés + runtime client léger).",
       preview_to_light: "Aperçu clair",
       preview_to_dark: "Aperçu sombre",
       mock_invoices: "Factures",
@@ -137,10 +137,10 @@
         "Chaque couche privilégie un rendu prévisible, zéro dépendance externe à l'exécution et une sécurité stricte par défaut.",
       f1_title: "IR JSON pur",
       f1_desc:
-        "Séparation stricte entre déclaration .realui, représentation intermédiaire JSON agnostique et compilation HTML/CSS.",
+        "Compile les déclarations .realui en IR JSON pur agnostique, puis en HTML/CSS compilés associés à un runtime client léger et sécurisé.",
       f2_title: "CSP stricte & Sécurité",
       f2_desc:
-        "Zéro JS inline, échappement XSS natif, rate limiting et plafonds WebSocket, et isolation complète des sessions.",
+        "Nonces CSP stricts avec zéro JS inline, échappement XSS natif, rate limiting et plafonds WebSocket, et isolation complète des sessions.",
       f3_title: "Offline-First",
       f3_desc:
         "Polices variables (Inter, Roboto Flex, Cascadia Mono) et icônes SVG embarquées — fonctionne sans CDN ni internet.",
