@@ -57,9 +57,9 @@ class TerminalShortcuts:
             self,
             url: str,
             *,
-            on_reload_ui: Callable[[], None],
-            on_format_ui: Callable[[], None],
-            on_restart_server: Callable[[], None] | None,
+            on_reload_ui: Callable[[], None] | None = None,
+            on_format_ui: Callable[[], None] | None = None,
+            on_restart_server: Callable[[], None] | None = None,
             on_quit: Callable[[], None],
             on_open_browser: Callable[[], None] | None = None,
         ) -> None:
@@ -83,16 +83,26 @@ class TerminalShortcuts:
         """Arrête proprement l'écoute clavier."""
         self._stop_event.set()
 
+    def _capabilities(self) -> tuple[bool, bool, bool]:
+        """Retourne les capacités actives `(can_reload, can_restart, can_format)`."""
+        return (
+            self._on_reload_ui is not None,
+            self._on_restart_server is not None,
+            self._on_format_ui is not None,
+        )
+
     def _handle_key(self, key: str) -> None:
         """Exécute l'action associée à la touche pressée."""
         if key == "r":
-            self._on_reload_ui()
+            if self._on_reload_ui is not None:
+                self._on_reload_ui()
         elif key in ("f", "F"):
-            self._on_format_ui()
+            if self._on_format_ui is not None:
+                self._on_format_ui()
         elif key == "R":
             if self._on_restart_server is not None:
                 self._on_restart_server()
-            else:
+            elif self._on_reload_ui is not None:
                 log_info("Mode .realui seul : rechargement de l'interface...")
                 self._on_reload_ui()
         elif key == "o":
@@ -103,9 +113,19 @@ class TerminalShortcuts:
                 webbrowser.open(self.url)
         elif key == "c":
             clear_terminal()
-            log_shortcuts_hint()
+            can_reload, can_restart, can_format = self._capabilities()
+            log_shortcuts_hint(
+                can_reload=can_reload,
+                can_restart=can_restart,
+                can_format=can_format,
+            )
         elif key == "h":
-            log_shortcuts_help()
+            can_reload, can_restart, can_format = self._capabilities()
+            log_shortcuts_help(
+                can_reload=can_reload,
+                can_restart=can_restart,
+                can_format=can_format,
+            )
         elif key in ("q", "\x03"):  # 'q' ou Ctrl+C
             log_info("Arrêt de Real UI...")
             self._stop_event.set()

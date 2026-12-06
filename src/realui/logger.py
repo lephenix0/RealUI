@@ -24,42 +24,116 @@ def _timestamp() -> str:
     return f"{DIM}[{now}]{RESET}"
 
 
-def log_shortcuts_hint() -> None:
+def format_shortcuts_hint(
+    *,
+    can_reload: bool = True,
+    can_restart: bool = False,
+    can_format: bool = False,
+) -> str:
+    """Formate la ligne discrète des raccourcis réellement actifs pour le mode courant."""
+    items: list[str] = []
+    if can_reload:
+        items.append(f"{BOLD}r{RESET} reload")
+    if can_restart:
+        items.append(f"{BOLD}R{RESET} restart")
+    if can_format:
+        items.append(f"{BOLD}f{RESET} formater")
+    items.extend(
+        [
+            f"{BOLD}o{RESET} ouvrir",
+            f"{BOLD}c{RESET} effacer",
+            f"{BOLD}h{RESET} aide",
+            f"{BOLD}q{RESET} quitter",
+        ]
+    )
+    return f"  {DIM}Raccourcis :{RESET} " + "  •  ".join(items)
+
+
+def format_shortcuts_help(
+    *,
+    can_reload: bool = True,
+    can_restart: bool = False,
+    can_format: bool = False,
+) -> str:
+    """Formate le détail aligné des raccourcis clavier réellement actifs."""
+    lines = [f"\n  {BOLD}{CYAN}Raccourcis Real UI{RESET}"]
+    if can_reload:
+        lines.append(f"  {BOLD}r{RESET}  → Recharger l'interface (.realui)")
+    if can_restart:
+        lines.append(f"  {BOLD}R{RESET}  → Redémarrer le serveur Python")
+    if can_format:
+        lines.append(f"  {BOLD}f{RESET}  → Formater le code (.realui)")
+    lines.extend(
+        [
+            f"  {BOLD}o{RESET}  → Ouvrir l'application dans le navigateur",
+            f"  {BOLD}c{RESET}  → Effacer le terminal",
+            f"  {BOLD}h{RESET}  → Afficher cette aide",
+            f"  {BOLD}q{RESET}  → Quitter proprement\n",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def log_shortcuts_hint(
+    *,
+    can_reload: bool = True,
+    can_restart: bool = False,
+    can_format: bool = False,
+) -> None:
     """Affiche la barre discrète des raccourcis clavier disponibles."""
     print(
-        f"  {DIM}Raccourcis :{RESET} "
-        f"{BOLD}r{RESET} reload  •  "
-        f"{BOLD}R{RESET} restart  •  "
-        f"{BOLD}f{RESET} formater  •  "
-        f"{BOLD}o{RESET} ouvrir  •  "
-        f"{BOLD}c{RESET} effacer  •  "
-        f"{BOLD}h{RESET} aide  •  "
-        f"{BOLD}q{RESET} quitter\n",
+        format_shortcuts_hint(
+            can_reload=can_reload,
+            can_restart=can_restart,
+            can_format=can_format,
+        )
+        + "\n",
         flush=True,
     )
 
 
-def log_shortcuts_help() -> None:
-    """Affiche le détail complet des 6 raccourcis interactifs."""
-    print(f"\n  {BOLD}{CYAN}Raccourcis Real UI{RESET}")
-    print(f"  {BOLD}r{RESET}  → Hot Reload instantané du fichier .realui")
-    print(f"  {BOLD}R{RESET}  → Hot Restart complet du serveur Python")
-    print(f"  {BOLD}f{RESET}  → Formater le code")
-    print(f"  {BOLD}o{RESET}  → Ouvrir l'application dans le navigateur")
-    print(f"  {BOLD}c{RESET}  → Effacer le terminal")
-    print(f"  {BOLD}h{RESET}  → Afficher cette aide")
-    print(f"  {BOLD}q{RESET}  → Quitter proprement\n", flush=True)
+def log_shortcuts_help(
+    *,
+    can_reload: bool = True,
+    can_restart: bool = False,
+    can_format: bool = False,
+) -> None:
+    """Affiche le détail complet des raccourcis interactifs actifs."""
+    print(
+        format_shortcuts_help(
+            can_reload=can_reload,
+            can_restart=can_restart,
+            can_format=can_format,
+        ),
+        flush=True,
+    )
 
 
-def log_banner(version: str, url: str, target: str, dev_mode: bool, elapsed_ms: int) -> None:
-    """Affiche la bannière de démarrage dans le terminal."""
-    mode_label = f"{GREEN}dev (Hot Reload actif){RESET}" if dev_mode else f"{BLUE}production{RESET}"
+def log_banner(
+    version: str,
+    url: str,
+    target: str,
+    dev_mode: bool,
+    elapsed_ms: int,
+    *,
+    show_shortcuts: bool = True,
+    can_reload: bool = True,
+    can_restart: bool = False,
+    can_format: bool | None = None,
+) -> None:
+    """Affiche la bannière de démarrage et les raccourcis clavier actifs dans le terminal."""
+    mode_label = f"{GREEN}dev (Hot Reload actif){RESET}" if dev_mode else f"{CYAN}interactif{RESET}"
     print(f"\n  {BOLD}{CYAN}REAL UI v{version}{RESET}  {DIM}prêt en {elapsed_ms} ms{RESET}\n")
     print(f"  {GREEN}➜{RESET}  {BOLD}Local :{RESET}   {CYAN}{url}{RESET}")
     print(f"  {GREEN}➜{RESET}  {BOLD}Fichier :{RESET} {target}")
     print(f"  {GREEN}➜{RESET}  {BOLD}Mode :{RESET}    {mode_label}\n", flush=True)
-    if dev_mode:
-        log_shortcuts_hint()
+    if show_shortcuts:
+        resolved_format = dev_mode if can_format is None else can_format
+        log_shortcuts_hint(
+            can_reload=can_reload,
+            can_restart=can_restart,
+            can_format=resolved_format,
+        )
 
 
 def log_info(message: str) -> None:

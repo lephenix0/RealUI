@@ -42,10 +42,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/realui-dev/realui"
-Documentation = "https://github.com/realui-dev/realui#readme"
-Repository = "https://github.com/realui-dev/realui"
-Issues = "https://github.com/realui-dev/realui/issues"
+Homepage = "https://lephenix0.github.io/RealUI/"
+Documentation = "https://github.com/lephenix0/RealUI#readme"
+Repository = "https://github.com/lephenix0/RealUI"
+Issues = "https://github.com/lephenix0/RealUI/issues"
 
 [project.scripts]
 realui = "realui.cli:main"

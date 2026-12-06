@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+  <title>Real UI — Declarative UI for Python</title>
+  <meta name="description" content="A local-first, zero-NPM declarative UI framework for Python with pure JSON IR, strict CSP, isolated sessions, and an offline-first design system." />
+  <meta property="og:title" content="Real UI — Declarative UI for Python" />
+  <meta property="og:description" content="Pure JSON IR. Zero JS boilerplate. Build clean SaaS dashboards and internal tools in Python with strict CSP security and zero Node.js." />
+  <meta property="og:url" content="https://lephenix0.github.io/RealUI/" />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="Real UI — Declarative UI for Python" />
+  <meta name="twitter:description" content="A local-first, zero-NPM declarative UI framework for Python. Pure JSON IR. Zero JS boilerplate." />
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a class="brand" href="#">
+        <img class="brand-logo" src="./assets/logo.svg" alt="Real UI logo" width="24" height="24" />
+        <span class="brand-name">Real UI</span>
+        <span class="version-badge">v1.0.0</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="#syntax" data-i18n="nav_syntax">Syntax</a>
+        <a class="nav-link" href="#features" data-i18n="nav_features">Features</a>
+        <a class="nav-link" href="#quickstart" data-i18n="nav_quickstart">Quickstart</a>
+        <a class="nav-link" href="#roadmap" data-i18n="nav_roadmap">Roadmap</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" id="lang-toggle" class="icon-btn lang-btn" aria-label="Switch language">EN / FR</button>
+        <button type="button" id="theme-toggle" class="icon-btn" aria-label="Toggle color theme">
+          <span class="icon-sun" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          </span>
+          <span class="icon-moon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </span>
+        </button>
+        <a class="btn btn-sm btn-secondary btn-github-nav" href="https://github.com/lephenix0/RealUI" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a class="btn btn-sm btn-primary" href="https://pypi.org/project/realui/" target="_blank" rel="noopener noreferrer">PyPI</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="hero-badge" data-i18n="hero_badge">Open-Source • Apache-2.0 • Python 3.11+</div>
+        <h1 class="hero-title">
+          <span data-i18n="hero_title_main">Declarative UI for Python.</span>
+          <span class="hero-title-accent" data-i18n="hero_title_sub">Pure JSON IR. Zero JS boilerplate.</span>
+        </h1>
+        <p class="hero-subtitle" data-i18n="hero_subtitle">
+          Strict CSP rendering, isolated multi-user WebSocket sessions, and a bundled design system—with zero Node.js, zero NPM, and zero build step.
+        </p>
+
+        <div class="install-bar">
+          <code class="install-cmd"><span class="install-prompt">$</span>pip install realui</code>
+          <button type="button" class="copy-btn" data-copy-text="pip install realui" data-i18n="copy_label">Copy</button>
+        </div>
+
+        <div class="hero-ctas">
+          <a class="btn btn-primary" href="#quickstart" data-i18n="cta_quickstart">Quickstart</a>
+          <a class="btn btn-secondary" href="https://github.com/lephenix0/RealUI" target="_blank" rel="noopener noreferrer" data-i18n="cta_github">View on GitHub</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="syntax" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow" data-i18n="syntax_eyebrow">Code vs Interface</div>
+          <h2 class="section-title" data-i18n="syntax_title">Readable declarations compiled into a hardened UI.</h2>
+          <p class="section-desc" data-i18n="syntax_desc">
+            Write structured `.realui` screens and bind Python async actions cleanly—no template strings, no inline scripts, no frontend bundler.
+          </p>
+        </div>
+
+        <div class="showcase-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <div class="code-tabs" role="tablist">
+                <button type="button" class="code-tab is-active" data-code-tab="realui" role="tab" aria-selected="true">dashboard.realui</button>
+                <button type="button" class="code-tab" data-code-tab="python" role="tab" aria-selected="false">app.py</button>
+              </div>
+              <button type="button" id="code-copy-btn" class="copy-btn" data-i18n="copy_label">Copy</button>
+            </div>
+
+            <pre id="code-panel-realui" class="code-pre"><code><span class="tok-kw">screen</span> <span class="tok-tag">dashboard</span> {
+  <span class="tok-tag">shell</span> {
+    <span class="tok-tag">sidebar</span> <span class="tok-attr">title</span>=<span class="tok-str">"Real UI"</span> <span class="tok-attr">collapsible</span>=<span class="tok-num">true</span> {
+      <span class="tok-tag">nav_item</span> <span class="tok-str">"Invoices"</span> <span class="tok-attr">icon</span>=<span class="tok-str">"file"</span> <span class="tok-attr">active</span>=<span class="tok-num">true</span>
+      <span class="tok-tag">nav_item</span> <span class="tok-str">"History"</span> <span class="tok-attr">icon</span>=<span class="tok-str">"clock"</span> <span class="tok-attr">navigate</span>=<span class="tok-str">"history"</span>
+    }
+    <span class="tok-tag">column</span> {
+      <span class="tok-tag">body</span> <span class="tok-attr">layout</span>=<span class="tok-str">"column"</span> <span class="tok-attr">gap</span>=<span class="tok-num">4</span> <span class="tok-attr">padding</span>=<span class="tok-str">"lg"</span> {
+        <span class="tok-tag">row</span> <span class="tok-attr">apply</span>=<span class="tok-str">"kpi-grid"</span> {
+          <span class="tok-tag">card</span> { <span class="tok-tag">title</span> <span class="tok-str">"{kpi_total}"</span> <span class="tok-attr">mono</span>=<span class="tok-num">true</span> }
+          <span class="tok-tag">card</span> { <span class="tok-tag">title</span> <span class="tok-str">"{kpi_paid}"</span> <span class="tok-attr">mono</span>=<span class="tok-num">true</span> }
+          <span class="tok-tag">card</span> { <span class="tok-tag">title</span> <span class="tok-str">"{kpi_pending}"</span> <span class="tok-attr">mono</span>=<span class="tok-num">true</span> }
+        }
+        <span class="tok-tag">table</span> <span class="tok-attr">id</span>=<span class="tok-str">"invoices"</span> <span class="tok-attr">hover</span>=<span class="tok-num">true</span> {
+          <span class="tok-tag">columns</span> { <span class="tok-tag">col</span> <span class="tok-str">"Ref"</span>; <span class="tok-tag">col</span> <span class="tok-str">"Client"</span> }
+          <span class="tok-dec">@for</span> inv <span class="tok-kw">in</span> invoices {
+            <span class="tok-tag">table_row</span> { <span class="tok-tag">cell</span> <span class="tok-str">"{inv.ref}"</span>; <span class="tok-tag">cell</span> <span class="tok-str">"{inv.client}"</span> }
+          }
+        }
+      }
+    }
+  }
+  <span class="tok-tag">modal</span> <span class="tok-attr">id</span>=<span class="tok-str">"delete_modal"</span> <span class="tok-attr">open</span>=<span class="tok-str">"{show_modal}"</span> <span class="tok-attr">title</span>=<span class="tok-str">"Confirm"</span> {
+    <span class="tok-tag">button</span> <span class="tok-str">"Delete"</span> <span class="tok-attr">action</span>=<span class="tok-str">"confirm_delete"</span> <span class="tok-attr">variant</span>=<span class="tok-str">"danger"</span>
+  }
+}</code></pre>
+
+            <pre id="code-panel-python" class="code-pre hidden"><code><span class="tok-kw">from</span> realui <span class="tok-kw">import</span> RealUI, Session
+
+ui = RealUI()
+ui.load(<span class="tok-str">"ui"</span>, title=<span class="tok-str">"Billing"</span>)
+
+<span class="tok-dec">@ui.action</span>
+<span class="tok-kw">async def</span> <span class="tok-tag">confirm_delete</span>(session: Session) -> <span class="tok-num">None</span>:
+    <span class="tok-kw">await</span> session.render()
+    <span class="tok-kw">await</span> session.notify(<span class="tok-str">"Invoice deleted."</span>, tone=<span class="tok-str">"info"</span>)
+
+<span class="tok-kw">if</span> __name__ == <span class="tok-str">"__main__"</span>:
+    ui.run()</code></pre>
+          </div>
+
+          <div class="panel browser-frame">
+            <div class="panel-header">
+              <div class="browser-dots" aria-hidden="true">
+                <span class="browser-dot"></span>
+                <span class="browser-dot"></span>
+                <span class="browser-dot"></span>
+              </div>
+              <div class="browser-url">http://127.0.0.1:8000</div>
+              <button type="button" id="preview-theme-btn" class="copy-btn" data-i18n="preview_toggle">Light Preview</button>
+            </div>
+            <div class="browser-body">
+              <img id="preview-screenshot" class="preview-img hidden" src="./assets/demo-dark.png" alt="Real UI Billing Demo Preview" />
+              <div id="preview-mockup" class="mockup-shell" data-preview-theme="dark">
+                <aside class="mockup-sidebar">
+                  <div class="mockup-sb-head">
+                    <span class="mockup-sb-title">Real UI</span>
+                    <button type="button" id="mockup-collapse-btn" class="mockup-collapse-btn" aria-label="Toggle preview sidebar">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+                    </button>
+                  </div>
+                  <div class="mockup-nav">
+                    <div class="mockup-nav-item is-active" title="Invoices" data-i18n-title="mock_invoices">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/></svg>
+                      <span class="mockup-nav-text" data-i18n="mock_invoices">Invoices</span>
+                    </div>
+                    <div class="mockup-nav-item" title="Clients" data-i18n-title="mock_clients">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+                      <span class="mockup-nav-text" data-i18n="mock_clients">Clients</span>
+                    </div>
+                    <div class="mockup-nav-item" title="History" data-i18n-title="mock_history">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                      <span class="mockup-nav-text" data-i18n="mock_history">History</span>
+                    </div>
+                    <div class="mockup-nav-item" title="Settings" data-i18n-title="mock_settings">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+                      <span class="mockup-nav-text" data-i18n="mock_settings">Settings</span>
+                    </div>
+                  </div>
+                  <div class="mockup-sb-footer">
+                    <button type="button" class="mockup-nav-item mockup-signout" title="Sign out" data-i18n-title="mock_signout">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                      <span class="mockup-nav-text" data-i18n="mock_signout">Sign out</span>
+                    </button>
+                    <div class="mockup-profile">
+                      <span class="mockup-avatar">CL</span>
+                      <span class="mockup-nav-text">Camille Laurent</span>
+                    </div>
+                  </div>
+                </aside>
+                <div class="mockup-main">
+                  <div class="mockup-header">
+                    <span class="mockup-header-title" data-i18n="mock_title">Orders &amp; Billing</span>
+                    <div class="mockup-header-actions">
+                      <span class="mockup-pill" data-i18n="mock_view_code">View code</span>
+                      <span class="mockup-pill mockup-pill-primary" data-i18n="mock_new_invoice">New invoice</span>
+                      <span class="mockup-avatar mockup-header-avatar">CL</span>
+                    </div>
+                  </div>
+                  <div class="mockup-content">
+                    <div class="mockup-kpis">
+                      <div class="mockup-kpi">
+                        <div class="mockup-kpi-label" data-i18n="mock_kpi_total">Total billed</div>
+                        <div class="mockup-kpi-val">1 310 €</div>
+                      </div>
+                      <div class="mockup-kpi">
+                        <div class="mockup-kpi-label" data-i18n="mock_kpi_paid">Paid</div>
+                        <div class="mockup-kpi-val">1</div>
+                      </div>
+                      <div class="mockup-kpi">
+                        <div class="mockup-kpi-label" data-i18n="mock_kpi_pending">Pending</div>
+                        <div class="mockup-kpi-val">1</div>
+                      </div>
+                    </div>
+                    <div class="mockup-table-wrap">
+                      <table class="mockup-table">
+                        <thead>
+                          <tr>
+                            <th data-i18n="mock_col_ref">Ref</th>
+                            <th data-i18n="mock_col_client">Client</th>
+                            <th data-i18n="mock_col_amount">Amount</th>
+                            <th data-i18n="mock_col_status">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr>
+                            <td>FAC-202601</td>
+                            <td>Atelier Nord</td>
+                            <td>420 €</td>
+                            <td><span class="mockup-status is-paid" data-i18n="mock_status_paid">Paid</span></td>
+                          </tr>
+                          <tr>
+                            <td>FAC-202602</td>
+                            <td>Studio Horizon</td>
+                            <td>890 €</td>
+                            <td><span class="mockup-status is-pending" data-i18n="mock_status_pending">Pending</span></td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow" data-i18n="features_eyebrow">Architecture</div>
+          <h2 class="section-title" data-i18n="features_title">Six core pillars built for production Python.</h2>
+          <p class="section-desc" data-i18n="features_desc">
+            Every layer is engineered for predictable rendering, zero external runtime dependencies, and strict default security.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <article class="card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+            </div>
+            <h3 class="card-title" data-i18n="f1_title">Pure JSON IR</h3>
+            <p class="card-text" data-i18n="f1_desc">Strict separation between `.realui` declarations, the platform-agnostic JSON Intermediate Representation, and HTML/CSS output.</p>
+          </article>
+
+          <article class="card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            </div>
+            <h3 class="card-title" data-i18n="f2_title">Strict CSP &amp; Security</h3>
+            <p class="card-text" data-i18n="f2_desc">Zero inline JavaScript, automatic XSS escaping, WebSocket rate limiting and payload caps, and per-user isolated sessions.</p>
+          </article>
+
+          <article class="card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/></svg>
+            </div>
+            <h3 class="card-title" data-i18n="f3_title">Offline-First</h3>
+            <p class="card-text" data-i18n="f3_desc">Variable fonts (`Inter`, `Roboto Flex`, `Cascadia Mono`) and SVG icons are bundled directly—works cleanly without CDNs or internet.</p>
+          </article>
+
+          <article class="card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            </div>
+            <h3 class="card-title" data-i18n="f4_title">Native ASGI Mounting</h3>
+            <p class="card-text" data-i18n="f4_desc">Mount directly under any prefix (`root_path`) inside FastAPI or Starlette via `ui.asgi_app()` with automatic WebSocket routing.</p>
+          </article>
+
+          <article class="card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg>
+            </div>
+            <h3 class="card-title" data-i18n="f5_title">Built-in Design System</h3>
+            <p class="card-text" data-i18n="f5_desc">Includes `linear`, `real`, and `material` presets, dark/light modes, and complete validated forms with automatic `required` indicators.</p>
+          </article>
+
+          <article class="card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="m10 9 3 3-3 3"/><path d="M14 15h3"/></svg>
+            </div>
+            <h3 class="card-title" data-i18n="f6_title">Official Editor Extension</h3>
+            <p class="card-text" data-i18n="f6_desc">Syntax highlighting, contextual ghost hints, and file icons for VS Code, Cursor, and Antigravity via `realui setup-editor`.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="quickstart" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow" data-i18n="qs_eyebrow">30-Second Quickstart</div>
+          <h2 class="section-title" data-i18n="qs_title">From install to running app in three commands.</h2>
+          <p class="section-desc" data-i18n="qs_desc">
+            Try the built-in 5-screen billing showcase or scaffold a clean frontend-only `ui/` directory right away.
+          </p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="card">
+            <span class="step-num">01</span>
+            <h3 class="card-title" data-i18n="qs_s1_title">Install Real UI</h3>
+            <p class="card-text" data-i18n="qs_s1_desc">Install the lightweight Python package with zero Node.js toolchain.</p>
+            <div class="step-cmd-box">
+              <code class="step-cmd">pip install realui</code>
+              <button type="button" class="copy-btn" data-copy-text="pip install realui" data-i18n="copy_label">Copy</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <span class="step-num">02</span>
+            <h3 class="card-title" data-i18n="qs_s2_title">Launch the 5-screen demo</h3>
+            <p class="card-text" data-i18n="qs_s2_desc">Explore the interactive Billing demo with the built-in live code inspector.</p>
+            <div class="step-cmd-box">
+              <code class="step-cmd">realui demo</code>
+              <button type="button" class="copy-btn" data-copy-text="realui demo" data-i18n="copy_label">Copy</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <span class="step-num">03</span>
+            <h3 class="card-title" data-i18n="qs_s3_title">Scaffold &amp; Hot-Reload</h3>
+            <p class="card-text" data-i18n="qs_s3_desc">Generate a modular `ui/` folder and preview live edits instantaneously.</p>
+            <div class="step-cmd-box">
+              <code class="step-cmd">realui init &amp;&amp; realui preview</code>
+              <button type="button" class="copy-btn" data-copy-text="realui init && realui preview" data-i18n="copy_label">Copy</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="roadmap" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow" data-i18n="rm_eyebrow">Public Roadmap</div>
+          <h2 class="section-title" data-i18n="rm_title">Predictable milestones, zero breaking surprises.</h2>
+          <p class="section-desc" data-i18n="rm_desc">
+            Aligned strictly with ROADMAP.md to keep v1.0.x rock-solid while expanding primitives cleanly in v1.1.0.
+          </p>
+        </div>
+
+        <div class="roadmap-grid">
+          <div class="card">
+            <div class="roadmap-head">
+              <span class="roadmap-ver">v1.0.0</span>
+              <span class="roadmap-tag is-current" data-i18n="rm_tag_current">Current</span>
+            </div>
+            <p class="card-text" data-i18n="rm_v100_sub">Stable feature-frozen foundation.</p>
+            <ul class="roadmap-list">
+              <li data-i18n="rm_v100_1">`.realui` parser, validator, formatter, and Pure JSON IR</li>
+              <li data-i18n="rm_v100_2">Strict CSP nonces, XSS escaping &amp; WebSocket rate limiting</li>
+              <li data-i18n="rm_v100_3">CLI, ASGI mounting &amp; VS Code / Antigravity extension</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="roadmap-head">
+              <span class="roadmap-ver">v1.0.1</span>
+              <span class="roadmap-tag" data-i18n="rm_tag_patch">Stabilization</span>
+            </div>
+            <p class="card-text" data-i18n="rm_v101_sub">Fixes only — strictly no new features.</p>
+            <ul class="roadmap-list">
+              <li data-i18n="rm_v101_1">Edge-case hardening on `.realui` parsing and HMR reload</li>
+              <li data-i18n="rm_v101_2">Cross-platform terminal &amp; preset CSS refinements</li>
+              <li data-i18n="rm_v101_3">100% public API and syntax stability</li>
+            </ul>
+          </div>
+
+          <div class="card">
+            <div class="roadmap-head">
+              <span class="roadmap-ver">v1.1.0</span>
+              <span class="roadmap-tag" data-i18n="rm_tag_next">Next Minor</span>
+            </div>
+            <p class="card-text" data-i18n="rm_v110_sub">Backwards-compatible feature additions.</p>
+            <ul class="roadmap-list">
+              <li data-i18n="rm_v110_1">Parameterized components (`component name(props)`)</li>
+              <li data-i18n="rm_v110_2">Table sorting &amp; pagination, `file_input`, `date_picker`, `tooltip`</li>
+              <li data-i18n="rm_v110_3">VS Code Marketplace &amp; Open VSX official publishing</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-links">
+        <a href="https://github.com/lephenix0/RealUI" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://pypi.org/project/realui/" target="_blank" rel="noopener noreferrer">PyPI</a>
+        <a href="https://github.com/lephenix0/RealUI/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing</a>
+        <a href="https://github.com/lephenix0/RealUI/blob/main/ROADMAP.md" target="_blank" rel="noopener noreferrer">Roadmap</a>
+        <a href="https://github.com/lephenix0/RealUI/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a>
+      </div>
+      <div class="footer-meta">
+        <span>Apache-2.0</span>
+        <span>•</span>
+        <span>Built by HDEV</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

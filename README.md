@@ -2,6 +2,8 @@
 
 **A local-first, zero-NPM declarative UI framework for Python.**
 
+Website: [lephenix0.github.io/RealUI](https://lephenix0.github.io/RealUI/) · Source: [github.com/lephenix0/RealUI](https://github.com/lephenix0/RealUI)
+
 Build clean SaaS dashboards, internal tools, and real-time web interfaces using readable `.realui` files and pure Python—with zero Node.js, zero build step, embedded fonts/icons, strict CSP security, and native ASGI prefix mounting.
 
 ## Highlights

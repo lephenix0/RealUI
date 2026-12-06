@@ -23,6 +23,7 @@ from realui.compiler import compile_screen_fragment
 from realui.demo import create_demo_app
 from realui.design import VALID_ICONS, build_stylesheet
 from realui.ir import UINode, evaluate_screen
+from realui.logger import format_shortcuts_help, format_shortcuts_hint
 from realui.parser import parse_source
 from realui.project import load_project
 from realui.reloader import push_ui_update
@@ -504,6 +505,53 @@ class TestReleaseV1(unittest.TestCase):
         self.assertIn("realui:sidebar-collapsed", js)
         self.assertIn('data-rui-toggle-sidebar="1"', js)
         self.assertIn("syncThemeToggles", js)
+
+    def test_shortcuts_banner_displayed_for_demo_and_active_modes(self) -> None:
+        """
+        Vérifie que la légende des raccourcis n'affiche que les touches actives
+        et apparaît après l'URL au démarrage de `realui demo`.
+        """
+        import re
+
+        ansi_re = re.compile(r"\033\[[0-9;]*m")
+
+        # 1) Mode demo : r, o, c, h, q (sans restart ni formater)
+        demo_hint = ansi_re.sub(
+            "", format_shortcuts_hint(can_reload=True, can_restart=False, can_format=False)
+        )
+        self.assertIn("r reload", demo_hint)
+        self.assertIn("o ouvrir", demo_hint)
+        self.assertIn("h aide", demo_hint)
+        self.assertIn("q quitter", demo_hint)
+        self.assertNotIn("restart", demo_hint)
+        self.assertNotIn("formater", demo_hint)
+
+        # 2) Mode run (worker + formatage) : inclut restart et formater
+        run_help = ansi_re.sub(
+            "", format_shortcuts_help(can_reload=True, can_restart=True, can_format=True)
+        )
+        self.assertIn("r  →", run_help)
+        self.assertIn("R  →", run_help)
+        self.assertIn("f  →", run_help)
+
+        # 3) Démarrage de `create_demo_app().run(..., reload=False)` -> URL puis bannière raccourcis
+        app = create_demo_app()
+        buf = io.StringIO()
+        with patch("uvicorn.Server.run", return_value=None):
+            with redirect_stdout(buf):
+                app.run(host="127.0.0.1", port=8798, reload=False, open_browser=False)
+
+        plain_out = ansi_re.sub("", buf.getvalue())
+        url_pos = plain_out.find("http://127.0.0.1:8798")
+        hint_pos = plain_out.find("Raccourcis :")
+        self.assertNotEqual(url_pos, -1)
+        self.assertNotEqual(hint_pos, -1)
+        self.assertGreater(hint_pos, url_pos)
+        self.assertIn("r reload", plain_out)
+        self.assertIn("o ouvrir", plain_out)
+        self.assertIn("q quitter", plain_out)
+        self.assertNotIn("restart", plain_out)
+        self.assertNotIn("formater", plain_out)
 
 
 if __name__ == "__main__":

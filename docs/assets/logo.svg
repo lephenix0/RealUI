@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <!-- Dégradé officiel et masque central du logo Real UI (corolle centrée sans tige) -->
+  <defs>
+    <linearGradient id="rui-flower-grad" x1="7" y1="7" x2="57" y2="57" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4285F4"/>
+      <stop offset="36%" stop-color="#8B5CF6"/>
+      <stop offset="70%" stop-color="#EC4899"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+    <mask id="rui-center-cutout">
+      <rect width="64" height="64" fill="white"/>
+      <circle cx="32" cy="32" r="9.4" fill="black"/>
+    </mask>
+  </defs>
+
+  <!-- Corolle à 8 pétales centrée avec cœur ajouré -->
+  <g fill="url(#rui-flower-grad)" mask="url(#rui-center-cutout)">
+    <circle cx="32" cy="32" r="16.2"/>
+    <circle cx="32" cy="15.8" r="8.8"/>
+    <circle cx="43.46" cy="20.54" r="8.8"/>
+    <circle cx="48.2" cy="32" r="8.8"/>
+    <circle cx="43.46" cy="43.46" r="8.8"/>
+    <circle cx="32" cy="48.2" r="8.8"/>
+    <circle cx="20.54" cy="43.46" r="8.8"/>
+    <circle cx="15.8" cy="32" r="8.8"/>
+    <circle cx="20.54" cy="20.54" r="8.8"/>
+  </g>
+</svg>

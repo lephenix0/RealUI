@@ -272,12 +272,26 @@ class RealUI:
         )
         elapsed_ms = max(1, int((time.perf_counter() - start_time) * 1000))
 
+        reload_callback = getattr(app.state, "reload_ui_threadsafe", None)
+        if reload_callback is None and reload:
+            from realui.shortcuts import trigger_http_hmr
+
+            reload_callback = lambda: trigger_http_hmr(url)  # noqa: E731
+
+        can_reload = reload_callback is not None
+        can_restart = is_worker
+        can_format = reload
+
         log_banner(
             version="1.0.0",
             url=url,
             target=self._ui_file.name,
             dev_mode=reload,
             elapsed_ms=elapsed_ms,
+            show_shortcuts=True,
+            can_reload=can_reload,
+            can_restart=can_restart,
+            can_format=can_format,
         )
 
         config = uvicorn.Config(
@@ -289,39 +303,32 @@ class RealUI:
         shortcuts = None
         if not is_worker:
             from realui.browser import DevBrowser
+            from realui.shortcuts import (
+                TerminalShortcuts,
+                trigger_http_fmt,
+                trigger_http_shutdown,
+            )
 
             browser = DevBrowser()
             should_open = open_browser and os.environ.get("REALUI_NO_BROWSER") != "1"
             if should_open:
                 threading.Timer(0.6, lambda: browser.open(url)).start()
 
-            if reload:
-                from realui.shortcuts import (
-                    TerminalShortcuts,
-                    trigger_http_fmt,
-                    trigger_http_hmr,
-                    trigger_http_shutdown,
-                )
-
-                def _stop_server() -> None:
+            def _stop_server() -> None:
+                if reload:
                     trigger_http_shutdown(url)
-                    browser.close()
-                    server.should_exit = True
+                browser.close()
+                server.should_exit = True
 
-                reload_callback = getattr(
-                    app.state,
-                    "reload_ui_threadsafe",
-                    lambda: trigger_http_hmr(url),
-                )
-                shortcuts = TerminalShortcuts(
-                    url=url,
-                    on_reload_ui=reload_callback,
-                    on_format_ui=lambda: trigger_http_fmt(url),
-                    on_restart_server=None,
-                    on_open_browser=lambda: browser.open(url),
-                    on_quit=_stop_server,
-                )
-                shortcuts.start()
+            shortcuts = TerminalShortcuts(
+                url=url,
+                on_reload_ui=reload_callback,
+                on_format_ui=(lambda: trigger_http_fmt(url)) if can_format else None,
+                on_restart_server=None,
+                on_open_browser=lambda: browser.open(url),
+                on_quit=_stop_server,
+            )
+            shortcuts.start()
 
         try:
             server.run()
