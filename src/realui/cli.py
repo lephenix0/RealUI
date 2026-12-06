@@ -324,6 +324,14 @@ def _cmd_run(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     """Point d'entrée principal de la CLI Real UI."""
+    # Force l'encodage UTF-8 des flux standard sur Windows (y compris en sortie redirigée)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
+
     parser = _build_parser()
     args = parser.parse_args(argv)
 

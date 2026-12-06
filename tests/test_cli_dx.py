@@ -69,6 +69,8 @@ def _run_cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess
     """Exécute la CLI Real UI (`python -m realui.cli ...`) dans un sous-processus isolé."""
     env = os.environ.copy()
     env["PYTHONPATH"] = str(REPO_ROOT / "src")
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     return subprocess.run(
         [sys.executable, "-m", "realui.cli", *args],
         cwd=str(cwd or REPO_ROOT),
