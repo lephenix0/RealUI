@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
 import unittest
 from pathlib import Path
 
 from realui.compiler import compile_screen_fragment
+from realui.demo import create_demo_app
 from realui.design import build_stylesheet
 from realui.formatter import format_source
 from realui.ir import UINode, evaluate_screen
@@ -33,16 +32,17 @@ class TestSaasComponents(unittest.TestCase):
     def test_strict_validation_accepts_saas_dashboard_and_rejects_invalid_shapes(self) -> None:
         """
         Vérifie la validation stricte :
-          - `examples/saas_dashboard/ui` charge sans aucune erreur,
+          - `src/realui/demo_app/ui` charge sans aucune erreur,
           - `tab` sans `id` ou sans `label`, `modal` sans `id`, `columns` avec un tag invalide,
             et les valeurs hors énumération (`width`, `size`, `align`, `variant`) sont rejetés.
         """
-        project = load_project(REPO_ROOT / "examples" / "saas_dashboard" / "ui")
+        project = load_project(REPO_ROOT / "src" / "realui" / "demo_app" / "ui")
         self.assertEqual(project.global_errors, [])
         self.assertEqual(project.screen_errors, {})
         self.assertEqual(project.component_errors, {})
         self.assertIn("app_sidebar", project.components)
         self.assertIn("dashboard", project.screens)
+        self.assertIn("history", project.screens)
         self.assertIn("settings", project.screens)
 
         invalid_cases = [
@@ -98,47 +98,57 @@ class TestSaasComponents(unittest.TestCase):
         Vérifie la pureté JSON de l'IR, l'évaluation typée de `modal.open`
         et la sélection automatique / contrôlée des onglets dans `tabs`.
         """
-        project = load_project(REPO_ROOT / "examples" / "saas_dashboard" / "ui")
+        project = load_project(REPO_ROOT / "src" / "realui" / "demo_app" / "ui")
 
-        # 1) Modale fermée + onglet par défaut (premier onglet `overview`)
+        # 1) Modale fermée + onglet par défaut (premier onglet `all`)
         ctx_closed = {
-            "orders": [],
-            "orders_count": "0",
+            "invoices": [],
+            "paid_invoices": [],
+            "pending_invoices": [],
+            "invoices_count": "0",
+            "clients_count": "0",
+            "history_count": "0",
+            "kpi_total_amount": "0 €",
+            "kpi_paid_count": "0",
+            "kpi_pending_count": "0",
+            "pref_compact_tables": False,
             "active_tab": "inexistant",
             "show_delete_modal": False,
+            "show_print_modal": False,
+            "show_code_modal": False,
             "pending_delete_ref": "",
-            "last_activity": "RAS",
+            "print_invoice": {"ref": "", "client": "", "amount_label": "", "status_label": "", "variant": "primary", "notes": ""},
         }
         ir_closed = evaluate_screen(project, "dashboard", context=ctx_closed)
         serialized_closed = json.dumps(ir_closed.to_dict(), ensure_ascii=False)
         self.assertNotIn("<div", serialized_closed)
 
         nodes_closed = _collect_nodes(ir_closed.root)
-        modal_closed = next(n for n in nodes_closed if n.type == "modal")
-        self.assertIs(modal_closed.props["open"], False)
+        modals_closed = [n for n in nodes_closed if n.type == "modal"]
+        self.assertTrue(all(m.props["open"] is False for m in modals_closed))
 
         tabs_default = next(n for n in nodes_closed if n.type == "tabs")
-        self.assertEqual(tabs_default.props["active"], "overview")
+        self.assertEqual(tabs_default.props["active"], "all")
         tab_children_default = [c for c in tabs_default.children if c.type == "tab"]
         self.assertIs(tab_children_default[0].props["is_active"], True)
         self.assertIs(tab_children_default[1].props["is_active"], False)
 
-        # 2) Modale ouverte + onglet `activity` sélectionné dynamiquement
+        # 2) Modale de suppression ouverte + onglet `paid` sélectionné dynamiquement
         ctx_open = {
             **ctx_closed,
-            "active_tab": "activity",
+            "active_tab": "paid",
             "show_delete_modal": True,
-            "pending_delete_ref": "CMD-1041",
+            "pending_delete_ref": "FAC-202601",
         }
         ir_open = evaluate_screen(project, "dashboard", context=ctx_open)
         json.dumps(ir_open.to_dict(), ensure_ascii=False)
 
         nodes_open = _collect_nodes(ir_open.root)
-        modal_open = next(n for n in nodes_open if n.type == "modal")
-        self.assertIs(modal_open.props["open"], True)
+        delete_modal = next(n for n in nodes_open if n.type == "modal" and n.id == "delete_modal")
+        self.assertIs(delete_modal.props["open"], True)
 
         tabs_active = next(n for n in nodes_open if n.type == "tabs")
-        self.assertEqual(tabs_active.props["active"], "activity")
+        self.assertEqual(tabs_active.props["active"], "paid")
         tab_children_active = [c for c in tabs_active.children if c.type == "tab"]
         self.assertIs(tab_children_active[0].props["is_active"], False)
         self.assertIs(tab_children_active[1].props["is_active"], True)
@@ -148,20 +158,31 @@ class TestSaasComponents(unittest.TestCase):
         Vérifie le rendu HTML des 4 composants, le respect strict de la CSP
         (zéro attribut JS inline ni `<script>`) et l'échappement XSS systématique.
         """
-        project = load_project(REPO_ROOT / "examples" / "saas_dashboard" / "ui")
+        project = load_project(REPO_ROOT / "src" / "realui" / "demo_app" / "ui")
 
-        # 1) Liste vide -> `table_empty` + modale fermée absente du DOM
+        # 1) Liste vide -> `table_empty` + modales fermées absentes du DOM
+        base_ctx = {
+            "invoices": [],
+            "paid_invoices": [],
+            "pending_invoices": [],
+            "invoices_count": "0",
+            "clients_count": "0",
+            "history_count": "0",
+            "kpi_total_amount": "0 €",
+            "kpi_paid_count": "0",
+            "kpi_pending_count": "0",
+            "pref_compact_tables": False,
+            "active_tab": "all",
+            "show_delete_modal": False,
+            "show_print_modal": False,
+            "show_code_modal": False,
+            "pending_delete_ref": "",
+            "print_invoice": {"ref": "", "client": "", "amount_label": "", "status_label": "", "variant": "primary", "notes": ""},
+        }
         html_empty, _ = compile_screen_fragment(
             project,
             "dashboard",
-            context={
-                "orders": [],
-                "orders_count": "0",
-                "active_tab": "overview",
-                "show_delete_modal": False,
-                "pending_delete_ref": "",
-                "last_activity": "Aucune",
-            },
+            context=base_ctx,
         )
         self.assertIn("rui-sidebar", html_empty)
         self.assertIn("rui-nav-item", html_empty)
@@ -179,21 +200,20 @@ class TestSaasComponents(unittest.TestCase):
             project,
             "dashboard",
             context={
-                "orders": [
+                **base_ctx,
+                "invoices": [
                     {
                         "id": "1",
                         "ref": xss_payload,
                         "client": xss_payload,
-                        "amount": "100 €",
-                        "status": "Payée",
+                        "amount_label": "100 €",
+                        "status_label": "Payée",
                         "variant": "success",
                     }
                 ],
-                "orders_count": xss_payload,
-                "active_tab": "overview",
+                "invoices_count": xss_payload,
                 "show_delete_modal": True,
                 "pending_delete_ref": xss_payload,
-                "last_activity": "OK",
             },
         )
         self.assertIn('role="dialog"', html_full)
@@ -288,28 +308,18 @@ class TestSaasComponents(unittest.TestCase):
             self.assertIn(tag, ctrl_match)
 
     def test_saas_dashboard_example_imports_cleanly(self) -> None:
-        """Vérifie que `examples/saas_dashboard/main.py` s'importe et enregistre ses actions."""
-        main_path = REPO_ROOT / "examples" / "saas_dashboard" / "main.py"
-        spec = importlib.util.spec_from_file_location("saas_dashboard_main", main_path)
-        self.assertIsNotNone(spec)
-        assert spec is not None and spec.loader is not None
-
-        module = importlib.util.module_from_spec(spec)
-        try:
-            spec.loader.exec_module(module)
-        finally:
-            # Nettoie les modules locaux ajoutés lors du test pour garder `sys.modules` propre
-            sys.modules.pop("actions.orders", None)
-            sys.modules.pop("actions", None)
-
-        actions = module.ui._actions
+        """Vérifie que `create_demo_app()` embarque proprement l'application SaaS et ses actions."""
+        app = create_demo_app()
+        actions = app._actions
         for expected in (
-            "orders.switch_tab",
-            "orders.add_sample",
-            "orders.ask_delete",
-            "orders.close_modal",
-            "orders.confirm_delete",
-            "orders.save_settings",
+            "demo.filter_status",
+            "demo.send_invoice",
+            "demo.open_print",
+            "demo.confirm_print",
+            "demo.ask_delete",
+            "demo.close_modal",
+            "demo.confirm_delete",
+            "demo.save_settings",
             "toggle_theme",
         ):
             self.assertIn(expected, actions)

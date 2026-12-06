@@ -13,6 +13,7 @@
     ""
   ).replace(/\/+$/, "");
   const SESSION_TOKEN_KEY = "rui-session-token";
+  const SIDEBAR_COLLAPSED_KEY = "realui:sidebar-collapsed";
   const BACKOFF_STEPS_MS = [500, 1000, 2000, 4000, 5000];
 
   let socket = null;
@@ -109,6 +110,28 @@
     }, 3200);
   }
 
+  /** Détermine si le thème visuel effectif du navigateur est sombre. */
+  function isEffectiveDarkTheme() {
+    const active = document.documentElement.dataset.theme;
+    if (active === "dark") return true;
+    if (active === "light") return false;
+    return (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches
+    );
+  }
+
+  /** Synchronise l'icône Soleil/Lune et l'interrupteur des entrées `toggle_theme`. */
+  function syncThemeToggles() {
+    const dark = isEffectiveDarkTheme();
+    document
+      .querySelectorAll('.rui-nav-item-toggle[data-action="toggle_theme"]')
+      .forEach((btn) => {
+        btn.classList.toggle("is-checked", dark);
+        btn.setAttribute("aria-pressed", dark ? "true" : "false");
+      });
+  }
+
   /** Applique le mode clair/sombre/auto et le mémorise dans localStorage. */
   function applyThemeMode(mode) {
     const root = document.documentElement;
@@ -127,6 +150,7 @@
         /* ignore */
       }
     }
+    syncThemeToggles();
   }
 
   /** Met à jour le preset et la densité sur <html> lors d'un Hot Reload .realui. */
@@ -147,6 +171,7 @@
         root.dataset.theme = theme.mode;
       }
     }
+    syncThemeToggles();
   }
 
   function applyPatch(msg) {
@@ -186,6 +211,8 @@
     if (rootEl && typeof html === "string") {
       rootEl.innerHTML = html;
     }
+    applySidebarCollapsedState();
+    syncThemeToggles();
     hideErrorOverlay();
   }
 
@@ -420,6 +447,36 @@
     return false;
   }
 
+  /** Lit l'état mémorisé de repli de la barre latérale. */
+  function isSidebarCollapsed() {
+    try {
+      return sessionStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  /** Applique la classe de repli sur `.rui-shell` et met à jour les attributs ARIA. */
+  function applySidebarCollapsedState() {
+    const collapsed = isSidebarCollapsed();
+    document.querySelectorAll(".rui-shell").forEach((shell) => {
+      const collapsibleSidebar = shell.querySelector(
+        '.rui-sidebar[data-collapsible="true"]'
+      );
+      shell.classList.toggle(
+        "is-sidebar-collapsed",
+        Boolean(collapsibleSidebar && collapsed)
+      );
+    });
+    document.querySelectorAll('[data-rui-toggle-sidebar="1"]').forEach((btn) => {
+      btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+      btn.setAttribute(
+        "aria-label",
+        collapsed ? "Déplier la barre latérale" : "Replier la barre latérale"
+      );
+    });
+  }
+
   /** Ferme ou bascule le tiroir de barre latérale sur écran mobile. */
   function setSidebarMobileOpen(isOpen) {
     const sidebar = document.querySelector("[data-rui-sidebar]");
@@ -445,8 +502,20 @@
     backdrop.remove();
   }
 
-  // Délégation globale des clics : sidebar mobile, onglets, modales, actions et navigation
+  // Délégation globale des clics : sidebar pliable/mobile, onglets, modales, actions et navigation
   document.addEventListener("click", (event) => {
+    const desktopCollapseBtn = event.target.closest('[data-rui-toggle-sidebar="1"]');
+    if (desktopCollapseBtn) {
+      const nextCollapsed = !isSidebarCollapsed();
+      try {
+        sessionStorage.setItem(SIDEBAR_COLLAPSED_KEY, nextCollapsed ? "1" : "0");
+      } catch {
+        /* ignore si sessionStorage est indisponible */
+      }
+      applySidebarCollapsedState();
+      return;
+    }
+
     const sidebarToggle = event.target.closest("[data-rui-sidebar-toggle]");
     if (sidebarToggle) {
       const sidebar = document.querySelector("[data-rui-sidebar]");
@@ -546,12 +615,16 @@
     const actionEl = event.target.closest("[data-action]");
     if (actionEl && !actionEl.matches("form[data-rui-form]")) {
       if (!ensureConnectedForInteraction()) return;
+      let arg = actionEl.dataset.arg || "";
+      if (actionEl.dataset.action === "toggle_theme" && !arg) {
+        arg = isEffectiveDarkTheme() ? "light" : "dark";
+      }
       sendJson({
         type: "event",
         event: "click",
         action: actionEl.dataset.action,
         target: actionEl.id || "",
-        arg: actionEl.dataset.arg || "",
+        arg: arg,
       });
       return;
     }
@@ -666,5 +739,7 @@
     });
   });
 
+  applySidebarCollapsedState();
+  syncThemeToggles();
   connect();
 })();

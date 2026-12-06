@@ -18,7 +18,8 @@ class SecurityConfig:
 
     allowed_origins: set[str] | None = None
     max_ws_message_bytes: int = 65_536
-    rate_limit_max_events: int = 30
+    max_field_bytes: int = 16_384
+    rate_limit_max_events: int = 120
     rate_limit_window_seconds: float = 5.0
     max_active_sessions: int = 1000
     session_resume_ttl_seconds: float = 300.0
@@ -175,6 +176,23 @@ class SlidingWindowRateLimiter:
     def clear(self, session_id: str) -> None:
         """Purge l'historique d'horodatages d'une session détruite."""
         self._buckets.pop(session_id, None)
+
+
+def is_value_oversized(value: Any, max_bytes: int) -> bool:
+    """Retourne True si `value` est une chaîne dépassant `max_bytes` en UTF-8."""
+    if max_bytes <= 0 or not isinstance(value, str):
+        return False
+    return len(value.encode("utf-8")) > max_bytes
+
+
+def find_oversized_field(values: dict[str, Any], max_bytes: int) -> str | None:
+    """Retourne le nom du premier champ de formulaire dépassant `max_bytes`, sinon None."""
+    if max_bytes <= 0:
+        return None
+    for field_name, field_value in values.items():
+        if is_value_oversized(field_value, max_bytes):
+            return str(field_name)
+    return None
 
 
 def generate_csp_nonce() -> str:

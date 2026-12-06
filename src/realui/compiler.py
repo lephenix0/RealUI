@@ -128,7 +128,13 @@ def _build_classes_and_inline_style(
 
     apply_names = str(props.get("apply", "")).split()
     for name in apply_names:
-        if re.fullmatch(r"[a-zA-Z0-9_-]+", name):
+        if name == "collapsed-only":
+            classes.append("rui-collapsed-only")
+        elif name == "sidebar-footer":
+            classes.append("rui-sidebar-footer")
+        elif name == "kpi-grid":
+            classes.append("rui-kpi-grid")
+        elif re.fullmatch(r"[a-zA-Z0-9_-]+", name):
             classes.append(f"rui-style-{name}")
 
     if props.get("hidden") is True:
@@ -140,7 +146,7 @@ def _build_classes_and_inline_style(
         classes.append(f"rui-layout-{_esc(props['layout'])}")
     if "align" in props:
         classes.append(f"rui-align-{_esc(props['align'])}")
-    if "size" in props and tag not in ("icon", "modal"):
+    if "size" in props and tag not in ("icon", "modal", "avatar"):
         classes.append(f"rui-size-{_esc(props['size'])}")
     if "weight" in props:
         classes.append(f"rui-weight-{_esc(props['weight'])}")
@@ -253,9 +259,40 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
             attrs.append(f'for="{_esc(props["for"])}"')
         return f"<label {' '.join(attrs)}>{_esc(text or '')}</label>"
 
+    def _wrap_form_field(
+        field_id: str | None,
+        field_label: Any,
+        error_msg: str,
+        control_html: str,
+        *,
+        is_required: bool = False,
+        always_wrap: bool = False,
+    ) -> str:
+        """Assemble proprement le conteneur `.rui-field`, le libellé (avec `*` si requis) et l'erreur."""
+        if not always_wrap and field_label is None and not error_msg:
+            return control_html
+        for_attr = f' for="{_esc(field_id)}"' if field_id is not None else ""
+        req_badge = (
+            '<span class="rui-required" aria-hidden="true">*</span>'
+            if is_required
+            else ""
+        )
+        label_html = (
+            f'<label class="rui-label"{for_attr}>{_esc(field_label)}{req_badge}</label>'
+            if field_label is not None
+            else ""
+        )
+        err_html = (
+            f'<span class="rui-field-error">{_esc(error_msg)}</span>'
+            if error_msg
+            else ""
+        )
+        return f'<div class="rui-field">{label_html}{control_html}{err_html}</div>'
+
     if node.type == "input":
         error_msg = str(props.get("error") or "").strip()
         field_label = props.get("label")
+        is_required = props.get("required") is True
         base_cls = "rui-input rui-field-invalid" if error_msg else "rui-input"
         cls, inline = _build_classes_and_inline_style(base_cls, node.type, props)
         attrs.append(f'class="{cls}"')
@@ -269,31 +306,26 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
             attrs.append(f'placeholder="{_esc(props["placeholder"])}"')
         if "value" in props:
             attrs.append(f'value="{_esc(props["value"])}"')
-        if props.get("required") is True:
+        if is_required:
             attrs.append("required")
+            attrs.append('aria-required="true"')
         if props.get("disabled") is True:
             attrs.append("disabled")
         if error_msg:
             attrs.append('aria-invalid="true"')
         control_html = f"<input {' '.join(attrs)} />"
-        if field_label is not None or error_msg:
-            for_attr = f' for="{_esc(node.id)}"' if node.id is not None else ""
-            label_html = (
-                f'<label class="rui-label"{for_attr}>{_esc(field_label)}</label>'
-                if field_label is not None
-                else ""
-            )
-            err_html = (
-                f'<span class="rui-field-error">{_esc(error_msg)}</span>'
-                if error_msg
-                else ""
-            )
-            return f'<div class="rui-field">{label_html}{control_html}{err_html}</div>'
-        return control_html
+        return _wrap_form_field(
+            node.id,
+            field_label,
+            error_msg,
+            control_html,
+            is_required=is_required,
+        )
 
     if node.type == "textarea":
         error_msg = str(props.get("error") or "").strip()
         field_label = props.get("label")
+        is_required = props.get("required") is True
         base_cls = (
             "rui-input rui-textarea rui-field-invalid"
             if error_msg
@@ -309,31 +341,26 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
         if "placeholder" in props:
             attrs.append(f'placeholder="{_esc(props["placeholder"])}"')
         attrs.append(f'rows="{int(props.get("rows", 4))}"')
-        if props.get("required") is True:
+        if is_required:
             attrs.append("required")
+            attrs.append('aria-required="true"')
         if props.get("disabled") is True:
             attrs.append("disabled")
         if error_msg:
             attrs.append('aria-invalid="true"')
         control_html = f"<textarea {' '.join(attrs)}>{_esc(props.get('value', ''))}</textarea>"
-        if field_label is not None or error_msg:
-            for_attr = f' for="{_esc(node.id)}"' if node.id is not None else ""
-            label_html = (
-                f'<label class="rui-label"{for_attr}>{_esc(field_label)}</label>'
-                if field_label is not None
-                else ""
-            )
-            err_html = (
-                f'<span class="rui-field-error">{_esc(error_msg)}</span>'
-                if error_msg
-                else ""
-            )
-            return f'<div class="rui-field">{label_html}{control_html}{err_html}</div>'
-        return control_html
+        return _wrap_form_field(
+            node.id,
+            field_label,
+            error_msg,
+            control_html,
+            is_required=is_required,
+        )
 
     if node.type == "select":
         error_msg = str(props.get("error") or "").strip()
         field_label = props.get("label")
+        is_required = props.get("required") is True
         base_cls = (
             "rui-input rui-select rui-field-invalid"
             if error_msg
@@ -348,8 +375,9 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
             attrs.append(f'data-input-id="{_esc(node.id)}"')
         if "action" in props and props["action"]:
             attrs.append(f'data-change-action="{_esc(props["action"])}"')
-        if props.get("required") is True:
+        if is_required:
             attrs.append("required")
+            attrs.append('aria-required="true"')
         if props.get("disabled") is True:
             attrs.append("disabled")
         if error_msg:
@@ -358,18 +386,14 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
             render_ir_node_html(child, preset=preset) for child in node.children
         )
         control_html = f"<select {' '.join(attrs)}>{options_html}</select>"
-        for_attr = f' for="{_esc(node.id)}"' if node.id is not None else ""
-        label_html = (
-            f'<label class="rui-label"{for_attr}>{_esc(field_label)}</label>'
-            if field_label is not None
-            else ""
+        return _wrap_form_field(
+            node.id,
+            field_label,
+            error_msg,
+            control_html,
+            is_required=is_required,
+            always_wrap=True,
         )
-        err_html = (
-            f'<span class="rui-field-error">{_esc(error_msg)}</span>'
-            if error_msg
-            else ""
-        )
-        return f'<div class="rui-field">{label_html}{control_html}{err_html}</div>'
 
     if node.type == "option":
         opt_value = str(props.get("value", text or ""))
@@ -477,6 +501,7 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
 
     if node.type == "sidebar":
         width = str(props.get("width", "md"))
+        is_collapsible = props.get("collapsible") is True
         cls, inline = _build_classes_and_inline_style(
             f"rui-sidebar rui-sidebar-{_esc(width)}", node.type, props
         )
@@ -484,14 +509,25 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
         if inline:
             attrs.append(f'style="{inline}"')
         attrs.append('data-rui-sidebar="1"')
-        if props.get("collapsible") is True:
+        if is_collapsible:
             attrs.append('data-collapsible="true"')
 
         header_html = ""
         sb_title = props.get("title")
         sb_subtitle = props.get("subtitle")
-        if sb_title is not None or sb_subtitle is not None:
+        if sb_title is not None or sb_subtitle is not None or is_collapsible:
             close_icon = render_icon_svg("x", size=16, preset=preset)
+            collapse_btn = ""
+            if is_collapsible:
+                collapse_icon = render_icon_svg("panel-left", size=16, preset=preset)
+                collapse_btn = (
+                    '<button type="button" class="rui-sidebar-toggle" '
+                    'data-rui-toggle-sidebar="1" '
+                    'aria-label="Replier la barre latérale" '
+                    'aria-expanded="true" '
+                    'title="Replier / Déplier la barre latérale">'
+                    f"{collapse_icon}</button>"
+                )
             title_block = (
                 f'<div class="rui-sidebar-title">{_esc(sb_title)}</div>'
                 if sb_title is not None
@@ -505,27 +541,106 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
             header_html = (
                 '<div class="rui-sidebar-header">'
                 f'<div class="rui-sidebar-brand">{title_block}{sub_block}</div>'
+                '<div class="rui-sidebar-actions">'
+                f"{collapse_btn}"
                 '<button type="button" class="rui-sidebar-close" '
                 'aria-label="Fermer le menu" data-rui-sidebar-toggle="1">'
                 f"{close_icon}</button>"
                 "</div>"
+                "</div>"
             )
 
+        nav_children = [c for c in node.children if c.type != "sidebar_footer"]
+        footer_children = [c for c in node.children if c.type == "sidebar_footer"]
         nav_html = "".join(
+            render_ir_node_html(child, preset=preset) for child in nav_children
+        )
+        footer_html = "".join(
+            render_ir_node_html(child, preset=preset) for child in footer_children
+        )
+        return (
+            f'<aside {" ".join(attrs)}>{header_html}'
+            f'<nav class="rui-sidebar-nav">{nav_html}</nav>'
+            f"{footer_html}</aside>"
+        )
+
+    if node.type == "sidebar_footer":
+        cls, inline = _build_classes_and_inline_style(
+            "rui-sidebar-footer", node.type, props
+        )
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
+        children_html = "".join(
             render_ir_node_html(child, preset=preset) for child in node.children
         )
-        return f'<aside {" ".join(attrs)}>{header_html}<nav class="rui-sidebar-nav">{nav_html}</nav></aside>'
+        return f'<div {" ".join(attrs)}>{children_html}</div>'
 
-    if node.type == "nav_item":
-        is_active = props.get("active") is True
-        base_cls = "rui-nav-item is-active" if is_active else "rui-nav-item"
+    if node.type == "avatar":
+        initials = _esc((text or "").strip() or "?")
+        name_val = props.get("name")
+        role_val = props.get("role")
+        size = str(props.get("size", "md"))
+        circle_html = (
+            f'<span class="rui-avatar-circle rui-avatar-{_esc(size)}">{initials}</span>'
+        )
+        is_interactive = "action" in props or "navigate" in props
+        base_cls = "rui-avatar-btn" if is_interactive else "rui-avatar-block"
         cls, inline = _build_classes_and_inline_style(base_cls, node.type, props)
         attrs.append(f'class="{cls}"')
         if inline:
             attrs.append(f'style="{inline}"')
+
+        meta_parts: list[str] = []
+        if name_val is not None and str(name_val).strip() and (not is_interactive or role_val):
+            meta_parts.append(f'<span class="rui-avatar-name">{_esc(name_val)}</span>')
+        if role_val is not None and str(role_val).strip():
+            meta_parts.append(f'<span class="rui-avatar-role">{_esc(role_val)}</span>')
+        meta_html = (
+            f'<span class="rui-avatar-meta">{"".join(meta_parts)}</span>'
+            if meta_parts
+            else ""
+        )
+
+        if is_interactive:
+            attrs.append('type="button"')
+            label_title = str(name_val or text or "Profil")
+            attrs.append(f'aria-label="{_esc(label_title)}"')
+            attrs.append(f'title="{_esc(label_title)}"')
+            if "action" in props:
+                attrs.append(f'data-action="{_esc(props["action"])}"')
+            if "arg" in props:
+                attrs.append(f'data-arg="{_esc(props["arg"])}"')
+            if "navigate" in props:
+                attrs.append(f'data-navigate="{_esc(props["navigate"])}"')
+            return f'<button {" ".join(attrs)}>{circle_html}{meta_html}</button>'
+
+        return f'<div {" ".join(attrs)}>{circle_html}{meta_html}</div>'
+
+    if node.type == "nav_item":
+        is_active = props.get("active") is True
+        has_toggle = "checked" in props
+        is_checked = props.get("checked") is True
+        nav_classes = ["rui-nav-item"]
+        if is_active:
+            nav_classes.append("is-active")
+        if has_toggle:
+            nav_classes.append("rui-nav-item-toggle")
+            if is_checked:
+                nav_classes.append("is-checked")
+        cls, inline = _build_classes_and_inline_style(
+            " ".join(nav_classes), node.type, props
+        )
+        attrs.append(f'class="{cls}"')
+        if inline:
+            attrs.append(f'style="{inline}"')
         attrs.append('type="button"')
+        attrs.append(f'title="{_esc(text or "")}"')
         if is_active:
             attrs.append('aria-current="page"')
+        if has_toggle:
+            attrs.append('data-rui-nav-toggle="1"')
+            attrs.append(f'aria-pressed="{"true" if is_checked else "false"}"')
         if "navigate" in props:
             attrs.append(f'data-navigate="{_esc(props["navigate"])}"')
         if "action" in props:
@@ -533,14 +648,36 @@ def render_ir_node_html(node: UINode, *, preset: str = "real") -> str:
         if "arg" in props:
             attrs.append(f'data-arg="{_esc(props["arg"])}"')
 
-        icon_html = ""
-        if "icon" in props and props["icon"]:
-            icon_html = render_icon_svg(name=str(props["icon"]), size=16, preset=preset)
+        icon_name = str(props.get("icon") or "").strip()
+        icon_checked_name = str(props.get("icon_checked") or "").strip()
+        if has_toggle and icon_name and icon_checked_name:
+            unchecked_svg = render_icon_svg(name=icon_name, size=16, preset=preset)
+            checked_svg = render_icon_svg(name=icon_checked_name, size=16, preset=preset)
+            icon_html = (
+                f'<span class="rui-nav-icon rui-nav-icon-unchecked">{unchecked_svg}</span>'
+                f'<span class="rui-nav-icon rui-nav-icon-checked">{checked_svg}</span>'
+            )
+        elif icon_name:
+            icon_html = (
+                '<span class="rui-nav-icon">'
+                f'{render_icon_svg(name=icon_name, size=16, preset=preset)}'
+                "</span>"
+            )
+        else:
+            icon_html = ""
+
         badge_html = ""
         if "badge" in props and str(props["badge"]) != "":
             badge_html = f'<span class="rui-nav-badge">{_esc(props["badge"])}</span>'
+        switch_html = (
+            '<span class="rui-nav-switch" aria-hidden="true">'
+            '<span class="rui-switch-track"><span class="rui-switch-thumb"></span></span>'
+            "</span>"
+            if has_toggle
+            else ""
+        )
         label_html = f'<span class="rui-nav-label">{_esc(text or "")}</span>'
-        return f"<button {' '.join(attrs)}>{icon_html}{label_html}{badge_html}</button>"
+        return f"<button {' '.join(attrs)}>{icon_html}{label_html}{badge_html}{switch_html}</button>"
 
     # 2. Tableau de données (`table`, `columns`, `col`, `table_row`, `cell`, `table_empty`)
     if node.type == "table":

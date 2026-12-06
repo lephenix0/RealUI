@@ -199,20 +199,30 @@ class TestCliDeveloperExperience(unittest.TestCase):
                 self.assertEqual(project.component_errors, {})
                 self.assertEqual(project.screen_errors, {})
                 self.assertIn("dashboard", project.screens)
+                self.assertIn("history", project.screens)
                 self.assertIn("settings", project.screens)
 
-                # Vérifie la compilation des deux écrans de la démo
+                # Vérifie la compilation des écrans de la démo
                 dash_html, _ = compile_screen_fragment(
                     project,
                     "dashboard",
                     context={
-                        "orders": [],
-                        "orders_count": "0",
-                        "active_tab": "overview",
+                        "invoices": [],
+                        "paid_invoices": [],
+                        "pending_invoices": [],
+                        "invoices_count": "0",
+                        "clients_count": "0",
+                        "history_count": "0",
+                        "kpi_total_amount": "0 €",
+                        "kpi_paid_count": "0",
+                        "kpi_pending_count": "0",
+                        "pref_compact_tables": False,
+                        "active_tab": "all",
                         "show_delete_modal": False,
+                        "show_print_modal": False,
+                        "show_code_modal": False,
                         "pending_delete_ref": "",
-                        "last_activity": "RAS",
-                        "code_preview": "screen dashboard {}",
+                        "print_invoice": {"ref": "", "client": "", "amount_label": "", "status_label": "", "variant": "primary", "notes": ""},
                     },
                 )
                 self.assertIn("Commandes &amp; Facturation", dash_html)
@@ -221,10 +231,18 @@ class TestCliDeveloperExperience(unittest.TestCase):
                     project,
                     "settings",
                     context={
-                        "orders_count": "0",
+                        "invoices_count": "0",
+                        "clients_count": "0",
+                        "history_count": "0",
                         "active_preset": "material",
+                        "pref_compact_tables": False,
+                        "pref_reduce_motion": False,
+                        "pref_high_contrast": False,
+                        "pref_notifications": True,
+                        "pref_auto_ref": True,
                         "workspace_name": "Real UI Démo",
                         "workspace_currency": "EUR",
+                        "show_code_modal": False,
                     },
                 )
                 self.assertIn("Paramètres &amp; Apparence", settings_html)

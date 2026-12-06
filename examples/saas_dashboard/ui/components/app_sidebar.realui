@@ -1,7 +1,0 @@
-// Barre latérale réutilisable recevant les drapeaux de page active en props
-component app_sidebar {
-  sidebar title="Real UI SaaS" subtitle="Back-office modulaire" width="md" collapsible=true {
-    nav_item "Tableau de bord" icon="home" navigate="dashboard" badge="{orders_count}" active="{is_dashboard}"
-    nav_item "Paramètres" icon="settings" navigate="settings" active="{is_settings}"
-  }
-}

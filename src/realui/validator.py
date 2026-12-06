@@ -40,7 +40,7 @@ COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
     "option": (False, {"value", "selected", "disabled"}),
     "checkbox": (False, {"checked", "action", "disabled"}),
     "switch": (False, {"checked", "action", "disabled"}),
-    "button": (False, {"action", "variant", "navigate", "arg", "type", "disabled"}),
+    "button": (False, {"action", "variant", "size", "navigate", "arg", "type", "disabled"}),
     "icon": (False, {"size"}),
     "code": (False, {"title", "language", "copyable"}),
     "use": (False, set()),
@@ -49,7 +49,12 @@ COMPONENT_SPECS: dict[str, tuple[bool, set[str]]] = {
     # Composants SaaS structurants (barre latérale, tableau de données, onglets, modale)
     "shell": (True, set()),
     "sidebar": (True, {"title", "subtitle", "width", "collapsible"}),
-    "nav_item": (False, {"icon", "navigate", "action", "arg", "badge", "active"}),
+    "sidebar_footer": (True, {"layout", "align"}),
+    "avatar": (False, {"name", "role", "size", "action", "navigate", "arg"}),
+    "nav_item": (
+        False,
+        {"icon", "icon_checked", "navigate", "action", "arg", "badge", "active", "checked"},
+    ),
     "table": (True, {"striped", "hover", "compact"}),
     "columns": (True, set()),
     "col": (False, {"align", "width"}),
@@ -103,7 +108,13 @@ TAG_ENUM_VALUES: dict[tuple[str, str], set[str]] = {
     ("tabs", "variant"): {"underline", "pills"},
     ("modal", "size"): {"sm", "md", "lg"},
     ("button", "type"): {"button", "submit", "reset"},
+    ("button", "variant"): {"primary", "secondary", "success", "danger", "ghost"},
+    ("button", "size"): {"sm", "md", "lg"},
+    ("avatar", "size"): {"sm", "md", "lg"},
 }
+
+# Modificateurs utilitaires intégrés acceptés par l'attribut `apply`
+BUILTIN_APPLY_CLASSES: set[str] = {"collapsed-only", "sidebar-footer", "kpi-grid"}
 
 
 def _is_dynamic_expr(value: Any) -> bool:
@@ -412,6 +423,14 @@ def _validate_node(
             node.col,
         )
 
+    if node.tag == "sidebar_footer" and parent_tag != "sidebar":
+        raise RealUISyntaxError(
+            "Le composant 'sidebar_footer' doit être placé directement dans un bloc 'sidebar'.",
+            doc.filename,
+            node.line,
+            node.col,
+        )
+
     # Texte obligatoire pour les feuilles de navigation, tableaux et contrôles de choix
     if node.tag in ("nav_item", "col", "table_empty", "option", "checkbox", "switch") and not (
         node.text or ""
@@ -497,8 +516,8 @@ def _validate_node(
 
         _validate_prop_value(node.tag, key, value, doc.filename, node.line, node.col)
 
-        # Valide l'attribut `icon="..."` (utilisé sur `nav_item` et `tab`)
-        if key == "icon" and not _is_dynamic_expr(value):
+        # Valide les attributs `icon="..."` et `icon_checked="..."`
+        if key in ("icon", "icon_checked") and not _is_dynamic_expr(value):
             if not isinstance(value, str) or value not in VALID_ICONS:
                 hint = _suggest(str(value), VALID_ICONS)
                 choices = ", ".join(sorted(VALID_ICONS))
@@ -517,7 +536,7 @@ def _validate_node(
                     node.line,
                     node.col,
                 )
-            available_styles = set(doc.styles.keys()) | (global_styles or set())
+            available_styles = set(doc.styles.keys()) | (global_styles or set()) | BUILTIN_APPLY_CLASSES
             for style_name in value.split():
                 if style_name not in available_styles:
                     hint = _suggest(style_name, available_styles)

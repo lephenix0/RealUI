@@ -57,7 +57,7 @@
       "patterns": [
         {
           "name": "entity.name.tag.structure.realui",
-          "match": "^\\s*\\b(header|body|card|row|column|shell|sidebar|table|columns|table_row|tabs|tab|modal|form|select)\\b"
+          "match": "^\\s*\\b(header|body|card|row|column|shell|sidebar|sidebar_footer|table|columns|table_row|tabs|tab|modal|form|select)\\b"
         }
       ]
     },
@@ -65,7 +65,7 @@
       "patterns": [
         {
           "name": "support.function.component.realui",
-          "match": "^\\s*\\b(title|text|label|badge|input|textarea|option|checkbox|switch|button|icon|code|nav_item|col|cell|table_empty)\\b"
+          "match": "^\\s*\\b(title|text|label|badge|input|textarea|option|checkbox|switch|button|icon|code|avatar|nav_item|col|cell|table_empty)\\b"
         }
       ]
     },

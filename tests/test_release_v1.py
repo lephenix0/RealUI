@@ -21,7 +21,7 @@ from realui import RealUI, __version__
 from realui import cli as realui_cli
 from realui.compiler import compile_screen_fragment
 from realui.demo import create_demo_app
-from realui.design import build_stylesheet
+from realui.design import VALID_ICONS, build_stylesheet
 from realui.ir import UINode, evaluate_screen
 from realui.parser import parse_source
 from realui.project import load_project
@@ -76,6 +76,9 @@ class _FakeSession:
 
     async def notify(self, message: str, tone: str = "info") -> None:
         self.notifications.append((message, tone))
+
+    async def set_theme(self, mode: str) -> None:
+        self.state["theme_mode"] = mode
 
 
 class TestReleaseV1(unittest.TestCase):
@@ -161,8 +164,8 @@ class TestReleaseV1(unittest.TestCase):
 
     def test_demo_four_screens_code_inspector_and_invoice_creation(self) -> None:
         """
-        Vérifie la nouvelle démo 4 écrans (`dashboard`, `create`, `clients`, `settings`),
-        l'inspecteur « Voir le code » et la validation/ajout de facture sur `create`.
+        Vérifie la nouvelle démo 5 écrans (`dashboard`, `create`, `clients`, `history`, `settings`),
+        l'inspecteur « Voir le code », l'envoi, l'aperçu avant impression, l'historique et la création.
         """
         app = create_demo_app()
         self.assertIsNotNone(app._ui_file)
@@ -172,25 +175,55 @@ class TestReleaseV1(unittest.TestCase):
         self.assertEqual(project.global_errors, [])
         self.assertEqual(project.component_errors, {})
         self.assertEqual(project.screen_errors, {})
-        for scr in ("dashboard", "create", "clients", "settings"):
+        for scr in ("dashboard", "create", "clients", "history", "settings"):
             self.assertIn(scr, project.screens)
 
         fake = _FakeSession()
         for hook in app._on_connect_handlers:
             asyncio.run(hook(fake))  # type: ignore[arg-type]
 
-        # Compile les 4 écrans sans erreur
-        for scr in ("dashboard", "create", "clients", "settings"):
+        # Compile les 5 écrans sans erreur et vérifie le sidebar pliable + avatar en-tête
+        for scr in ("dashboard", "create", "clients", "history", "settings"):
             html_out, _ = compile_screen_fragment(project, scr, context=fake.state)
             self.assertIn("Voir le code", html_out)
+            self.assertIn('data-rui-toggle-sidebar="1"', html_out)
+            self.assertIn("rui-sidebar-footer", html_out)
+            self.assertIn("rui-collapsed-only", html_out)
+            self.assertIn("Mode sombre", html_out)
+            self.assertIn("Déconnexion", html_out)
+            self.assertIn("rui-nav-switch", html_out)
 
-        # Ouvre l'inspecteur sur `create` et vérifie les extraits .realui et action
+        # Bascule Mode sombre met à jour is_dark_mode
+        asyncio.run(app._actions["toggle_theme"](fake, arg="dark"))  # type: ignore[call-arg, arg-type]
+        self.assertTrue(fake.state["is_dark_mode"])
+        dash_dark, _ = compile_screen_fragment(project, "dashboard", context=fake.state)
+        self.assertIn("rui-kpi-grid", dash_dark)
+        self.assertIn("rui-nav-item-toggle is-checked", dash_dark)
+
+        # Ouvre l'inspecteur sur `history` puis `create`
         open_code_fn = app._actions["demo.open_code"]
+        asyncio.run(open_code_fn(fake, arg="history"))  # type: ignore[call-arg, arg-type]
+        self.assertEqual(fake.state["code_decl_file"], "ui/screens/history.realui")
         asyncio.run(open_code_fn(fake, arg="create"))  # type: ignore[call-arg, arg-type]
         self.assertTrue(fake.state["show_code_modal"])
         self.assertEqual(fake.state["code_decl_file"], "ui/screens/create.realui")
         self.assertIn("invoice_form", fake.state["code_decl_source"])
         self.assertIn("create_invoice", fake.state["code_action_source"])
+
+        # Envoi + Aperçu avant impression alimentent bien l'historique
+        history_before = len(fake.state["history"])
+        asyncio.run(app._actions["demo.send_invoice"](fake, arg="inv_1"))  # type: ignore[call-arg, arg-type]
+        self.assertEqual(len(fake.state["history"]), history_before + 1)
+        self.assertEqual(fake.state["history"][0]["type_label"], "Envoi")
+
+        asyncio.run(app._actions["demo.open_print"](fake, arg="inv_2"))  # type: ignore[call-arg, arg-type]
+        self.assertTrue(fake.state["show_print_modal"])
+        self.assertEqual(fake.state["print_invoice"]["ref"], "FAC-202602")
+
+        asyncio.run(app._actions["demo.confirm_print"](fake))  # type: ignore[arg-type]
+        self.assertFalse(fake.state["show_print_modal"])
+        self.assertEqual(len(fake.state["history"]), history_before + 2)
+        self.assertEqual(fake.state["history"][0]["type_label"], "Impression")
 
         # Soumission invalide -> erreurs inline remplies, pas d'ajout de facture
         initial_count = len(fake.state["invoices"])
@@ -216,7 +249,7 @@ class TestReleaseV1(unittest.TestCase):
         self.assertEqual(fake.navigations[-1], "dashboard")
 
     def test_cli_version_and_release_metadata_files(self) -> None:
-        """Vérifie `--version` et la présence des fichiers open-source de la release v1.0.0."""
+        """Vérifie `--version`, PEP 639, `CONTRIBUTING.md` et la suppression de `examples/saas_dashboard/`."""
         self.assertEqual(__version__, "1.0.0")
 
         env = os.environ.copy()
@@ -236,6 +269,8 @@ class TestReleaseV1(unittest.TestCase):
         for rel in (
             "LICENSE",
             "CHANGELOG.md",
+            "CONTRIBUTING.md",
+            "ROADMAP.md",
             "SECURITY.md",
             "README.md",
             "pyproject.toml",
@@ -246,7 +281,19 @@ class TestReleaseV1(unittest.TestCase):
             self.assertGreater(path.stat().st_size, 0, msg=f"Fichier vide : {rel}")
 
         self.assertIn("Apache License", (REPO_ROOT / "LICENSE").read_text(encoding="utf-8"))
-        self.assertIn("Apache-2.0", (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        roadmap_txt = (REPO_ROOT / "ROADMAP.md").read_text(encoding="utf-8")
+        self.assertIn("v1.0.0", roadmap_txt)
+        self.assertIn("v1.0.1", roadmap_txt)
+        self.assertIn("v1.1.0", roadmap_txt)
+        self.assertNotIn("v2.0", roadmap_txt)
+        readme_txt = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn("ROADMAP.md", readme_txt)
+
+        pyproject_txt = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('license = "Apache-2.0"', pyproject_txt)
+        self.assertIn('license-files = ["LICENSE"]', pyproject_txt)
+        self.assertNotIn("License :: OSI Approved", pyproject_txt)
+        self.assertFalse((REPO_ROOT / "examples" / "saas_dashboard").exists())
 
     def test_editor_extension_js_and_setup_sync(self) -> None:
         """Vérifie `extension.js`, `package.json`, `setup_editor()` et la config PyPI."""
@@ -270,6 +317,11 @@ class TestReleaseV1(unittest.TestCase):
         props = manifest.get("contributes", {}).get("configuration", {}).get("properties", {})
         self.assertIn("realui.showClosingLabels", props)
         self.assertIn("realui.showActionHints", props)
+        self.assertIn("realui.hintMode", props)
+        self.assertIn("realui.hintLanguage", props)
+        commands = manifest.get("contributes", {}).get("commands", [])
+        self.assertTrue(any(c.get("command") == "realui.toggleHintMode" for c in commands))
+        self.assertIn("onCommand:realui.toggleHintMode", manifest.get("activationEvents", []))
 
         pyproject = (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8")
         self.assertIn('"editor_extension/*"', pyproject)
@@ -385,6 +437,73 @@ class TestReleaseV1(unittest.TestCase):
                 with redirect_stdout(buf_run):
                     ui.run(host="127.0.0.1", port=8799, reload=False, open_browser=False)
             self.assertIn("Serveur arrêté", buf_run.getvalue())
+
+    def test_collapsible_sidebar_avatar_and_tabs_scrollbar_fix(self) -> None:
+        """
+        Vérifie `sidebar collapsible=true`, `sidebar_footer`, `avatar`,
+        le bouton CSP-safe `data-rui-toggle-sidebar`, le CSS anti-scrollbar des tabs
+        et la persistance `realui:sidebar-collapsed` dans `realui.js`.
+        """
+        source = (
+            'screen admin {\n'
+            '  shell {\n'
+            '    sidebar title="Admin" collapsible=true {\n'
+            '      nav_item "Accueil" icon="home" navigate="admin" active=true\n'
+            '      sidebar_footer {\n'
+            '        avatar "CL" name="Camille Laurent" role="Admin" size="sm"\n'
+            '      }\n'
+            '    }\n'
+            '    column {\n'
+            '      header align="between" {\n'
+            '        title "Tableau"\n'
+            '        avatar "CL" name="Camille Laurent" size="sm" navigate="admin" apply="collapsed-only"\n'
+            '      }\n'
+            '      body {\n'
+            '        tabs id="t" {\n'
+            '          tab id="a" label="Onglet A" {\n'
+            '            button "Action" action="go" variant="ghost" size="sm"\n'
+            '          }\n'
+            '        }\n'
+            '      }\n'
+            '    }\n'
+            '  }\n'
+            '}\n'
+        )
+        doc = parse_source(source, strict=True)
+        ir = evaluate_screen(doc, "admin")
+        serialized = json.dumps(ir.to_dict(), ensure_ascii=False)
+        self.assertNotIn("<aside", serialized)
+
+        sb = next(n for n in _collect_nodes(ir.root) if n.type == "sidebar")
+        self.assertIs(sb.props["collapsible"], True)
+
+        html_out, css_out = compile_screen_fragment(doc, "admin")
+        self.assertIn('data-collapsible="true"', html_out)
+        self.assertIn('data-rui-toggle-sidebar="1"', html_out)
+        self.assertIn("rui-sidebar-footer", html_out)
+        self.assertIn("rui-collapsed-only", html_out)
+        self.assertIn("rui-avatar-circle", html_out)
+        self.assertIn("rui-btn-ghost", html_out)
+        self.assertIn("rui-size-sm", html_out)
+        self.assertNotIn("onclick=", html_out.lower())
+
+        self.assertIn("overflow-y: hidden;", css_out)
+        self.assertIn("scrollbar-width: none;", css_out)
+        self.assertIn(".rui-tablist::-webkit-scrollbar", css_out)
+        self.assertIn(".rui-shell.is-sidebar-collapsed", css_out)
+        self.assertIn(".rui-shell:not(.is-sidebar-collapsed) .rui-collapsed-only", css_out)
+        self.assertIn("height: 100vh;", css_out)
+        self.assertIn("overflow: hidden;", css_out)
+        self.assertIn("overflow-y: auto;", css_out)
+        self.assertIn("repeat(3, minmax(0, 1fr))", css_out)
+
+        for icon_name in ("sun", "moon", "logout", "log-out"):
+            self.assertIn(icon_name, VALID_ICONS)
+
+        js = (REPO_ROOT / "src" / "realui" / "static" / "realui.js").read_text(encoding="utf-8")
+        self.assertIn("realui:sidebar-collapsed", js)
+        self.assertIn('data-rui-toggle-sidebar="1"', js)
+        self.assertIn("syncThemeToggles", js)
 
 
 if __name__ == "__main__":

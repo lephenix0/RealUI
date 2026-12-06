@@ -1,9 +1,15 @@
-// Barre latérale partagée entre les 4 écrans de la démo
+// Barre latérale pliable partagée entre les 5 écrans de la démo
 component app_sidebar {
   sidebar title="Real UI" subtitle="Gestion de factures" width="md" collapsible=true {
     nav_item "Factures" icon="file" navigate="dashboard" badge="{invoices_count}" active="{is_dashboard}"
     nav_item "Nouvelle facture" icon="plus" navigate="create" active="{is_create}"
     nav_item "Clients" icon="users" navigate="clients" badge="{clients_count}" active="{is_clients}"
+    nav_item "Historique" icon="clock" navigate="history" badge="{history_count}" active="{is_history}"
     nav_item "Paramètres" icon="settings" navigate="settings" active="{is_settings}"
+    sidebar_footer {
+      nav_item "Mode sombre" icon="sun" icon_checked="moon" action="toggle_theme" checked="{is_dark_mode}"
+      nav_item "Déconnexion" icon="logout" action="demo.logout"
+      avatar "CL" name="Camille Laurent" role="Responsable Facturation" size="sm"
+    }
   }
 }

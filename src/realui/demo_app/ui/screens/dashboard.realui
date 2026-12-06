@@ -1,7 +1,7 @@
-// Écran 1 : Tableau de bord des factures (KPI, onglets de filtrage, tableau, modale de suppression)
+// Écran 1 : Tableau de bord des factures (KPI, onglets, tableau, modales d'impression et suppression)
 screen dashboard {
   shell {
-    use "app_sidebar" is_dashboard="true" is_create="false" is_clients="false" is_settings="false"
+    use "app_sidebar" is_dashboard="true" is_create="false" is_clients="false" is_history="false" is_settings="false"
     column {
       header align="between" {
         row {
@@ -11,12 +11,12 @@ screen dashboard {
         row {
           button "Voir le code" action="demo.open_code" arg="dashboard" variant="secondary"
           button "Nouvelle facture" navigate="create" variant="primary"
-          button "Thème" action="toggle_theme" variant="secondary"
+          avatar "CL" name="Camille Laurent" size="sm" navigate="settings" apply="collapsed-only"
         }
       }
 
       body layout="column" gap=4 padding="lg" {
-        row gap=4 {
+        row apply="kpi-grid" {
           card apply="kpi_card" {
             text "Total facturé" tone="muted" size="sm"
             title "{kpi_total_amount}" size="xl" weight="bold" mono=true
@@ -34,7 +34,7 @@ screen dashboard {
         tabs id="invoice_tabs" active="{active_tab}" action="demo.filter_status" variant="underline" {
           tab id="all" label="Toutes" badge="{invoices_count}" {
             card apply="panel" {
-              table id="invoices_table_all" striped=true hover=true {
+              table id="invoices_table_all" striped=true hover=true compact="{pref_compact_tables}" {
                 columns {
                   col "Référence" width="sm"
                   col "Client"
@@ -54,7 +54,11 @@ screen dashboard {
                       badge "{inv.status_label}" variant="{inv.variant}"
                     }
                     cell align="right" {
-                      button "Supprimer" action="demo.ask_delete" arg="{inv.id}" variant="danger"
+                      row align="end" gap=2 {
+                        button "Envoyer" action="demo.send_invoice" arg="{inv.id}" variant="secondary" size="sm"
+                        button "Imprimer" action="demo.open_print" arg="{inv.id}" variant="ghost" size="sm"
+                        button "Supprimer" action="demo.ask_delete" arg="{inv.id}" variant="danger" size="sm"
+                      }
                     }
                   }
                 }
@@ -64,7 +68,7 @@ screen dashboard {
 
           tab id="paid" label="Payées" badge="{kpi_paid_count}" {
             card apply="panel" {
-              table id="invoices_table_paid" striped=true hover=true {
+              table id="invoices_table_paid" striped=true hover=true compact="{pref_compact_tables}" {
                 columns {
                   col "Référence" width="sm"
                   col "Client"
@@ -90,7 +94,7 @@ screen dashboard {
 
           tab id="pending" label="En attente" badge="{kpi_pending_count}" {
             card apply="panel" {
-              table id="invoices_table_pending" striped=true hover=true {
+              table id="invoices_table_pending" striped=true hover=true compact="{pref_compact_tables}" {
                 columns {
                   col "Référence" width="sm"
                   col "Client"
@@ -115,6 +119,35 @@ screen dashboard {
           }
         }
       }
+    }
+  }
+
+  // Modale d'aperçu avant impression
+  modal id="print_modal" open="{show_print_modal}" title="Aperçu avant impression — {print_invoice.ref}" size="md" close_action="demo.close_print" {
+    card apply="kpi_card" {
+      row align="between" {
+        text "Référence" tone="muted" size="sm"
+        text "{print_invoice.ref}" weight="bold" mono=true
+      }
+      row align="between" {
+        text "Client" tone="muted" size="sm"
+        text "{print_invoice.client}" weight="medium"
+      }
+      row align="between" {
+        text "Montant" tone="muted" size="sm"
+        text "{print_invoice.amount_label}" weight="bold" mono=true
+      }
+      row align="between" {
+        text "Statut" tone="muted" size="sm"
+        badge "{print_invoice.status_label}" variant="{print_invoice.variant}"
+      }
+      @if print_invoice.notes {
+        text "Notes : {print_invoice.notes}" tone="muted" size="sm"
+      }
+    }
+    row align="end" {
+      button "Fermer" action="demo.close_print" variant="secondary"
+      button "Lancer l'impression" action="demo.confirm_print" variant="primary"
     }
   }
 

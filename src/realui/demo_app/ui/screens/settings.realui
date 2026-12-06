@@ -1,7 +1,7 @@
-// Écran 4 : Paramètres, bascule de preset en direct et préférences utilisateur
+// Écran 5 : Paramètres, bascule de preset en direct, accessibilité et organisation
 screen settings {
   shell {
-    use "app_sidebar" is_dashboard="false" is_create="false" is_clients="false" is_settings="true"
+    use "app_sidebar" is_dashboard="false" is_create="false" is_clients="false" is_history="false" is_settings="true"
     column {
       header align="between" {
         row {
@@ -10,7 +10,7 @@ screen settings {
         }
         row {
           button "Voir le code" action="demo.open_code" arg="settings" variant="secondary"
-          button "Thème" action="toggle_theme" variant="secondary"
+          avatar "CL" name="Camille Laurent" size="sm" navigate="settings" apply="collapsed-only"
         }
       }
 
@@ -18,10 +18,25 @@ screen settings {
         card apply="panel" {
           title "Style visuel en direct" size="md" weight="bold"
           text "Preset actif : {active_preset}" tone="muted" size="sm"
-          row align="start" {
-            button "Linear" action="demo.set_preset" arg="linear" variant="secondary"
-            button "Real" action="demo.set_preset" arg="real" variant="secondary"
-            button "Material" action="demo.set_preset" arg="material" variant="secondary"
+          row align="between" {
+            row gap=2 {
+              button "Linear" action="demo.set_preset" arg="linear" variant="secondary"
+              button "Real" action="demo.set_preset" arg="real" variant="secondary"
+              button "Material" action="demo.set_preset" arg="material" variant="secondary"
+            }
+            button "Basculer clair / sombre" action="toggle_theme" variant="secondary"
+          }
+        }
+
+        card apply="panel" {
+          title "Accessibilité & Confort" size="md" weight="bold"
+          switch "Densité compacte des tableaux" id="pref_compact_tables" checked="{pref_compact_tables}" action="demo.toggle_pref"
+          switch "Réduire les animations" id="pref_reduce_motion" checked="{pref_reduce_motion}" action="demo.toggle_pref"
+          switch "Contraste renforcé" id="pref_high_contrast" checked="{pref_high_contrast}" action="demo.toggle_pref"
+          select id="comfort_currency" label="Devise par défaut" value="{workspace_currency}" action="demo.set_currency" {
+            option "Euro (€)" value="EUR"
+            option "Dollar ($)" value="USD"
+            option "Franc suisse (CHF)" value="CHF"
           }
         }
 
@@ -38,6 +53,7 @@ screen settings {
             select id="workspace_currency" label="Devise par défaut" value="{workspace_currency}" {
               option "Euro (€)" value="EUR"
               option "Dollar ($)" value="USD"
+              option "Franc suisse (CHF)" value="CHF"
             }
             row align="end" {
               button "Enregistrer" type="submit" variant="primary"

@@ -1,7 +1,7 @@
 // Écran 3 : Répertoire clients avec recherche et ajout rapide
 screen clients {
   shell {
-    use "app_sidebar" is_dashboard="false" is_create="false" is_clients="true" is_settings="false"
+    use "app_sidebar" is_dashboard="false" is_create="false" is_clients="true" is_history="false" is_settings="false"
     column {
       header align="between" {
         row {
@@ -10,7 +10,7 @@ screen clients {
         }
         row {
           button "Voir le code" action="demo.open_code" arg="clients" variant="secondary"
-          button "Thème" action="toggle_theme" variant="secondary"
+          avatar "CL" name="Camille Laurent" size="sm" navigate="settings" apply="collapsed-only"
         }
       }
 
@@ -23,7 +23,7 @@ screen clients {
             }
           }
 
-          table id="clients_table" striped=true hover=true {
+          table id="clients_table" striped=true hover=true compact="{pref_compact_tables}" {
             columns {
               col "Nom"
               col "Email"

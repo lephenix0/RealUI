@@ -1,7 +1,7 @@
 {
   "name": "realui-language",
   "displayName": "Real UI Language",
-  "description": "Syntax highlighting and official icon for .realui files",
+  "description": "Syntax highlighting, contextual hints and official icon for .realui files",
   "version": "1.0.0",
   "publisher": "realui",
   "license": "Apache-2.0",
@@ -13,16 +13,35 @@
   "categories": ["Programming Languages"],
   "main": "./extension.js",
   "activationEvents": [
-    "onLanguage:realui"
+    "onLanguage:realui",
+    "onCommand:realui.toggleHintMode"
   ],
   "contributes": {
+    "commands": [
+      {
+        "command": "realui.toggleHintMode",
+        "title": "Real UI: Changer le mode des indices (Guidé / Minimal / Désactivé)"
+      }
+    ],
     "configuration": {
       "title": "Real UI",
       "properties": {
+        "realui.hintMode": {
+          "type": "string",
+          "enum": ["guided", "minimal", "off"],
+          "default": "guided",
+          "description": "Mode d'affichage des repères fantômes dans les fichiers .realui (guided, minimal, off)."
+        },
+        "realui.hintLanguage": {
+          "type": "string",
+          "enum": ["auto", "fr", "en"],
+          "default": "auto",
+          "description": "Langue des indices contextuels (auto suit la langue de l'éditeur, fr ou en)."
+        },
         "realui.showClosingLabels": {
           "type": "boolean",
           "default": true,
-          "description": "Afficher les labels fantômes de fermeture de bloc (ex: // shell, // form #id)."
+          "description": "Afficher les labels fantômes de fermeture de bloc (ex: // ↩ fin shell)."
         },
         "realui.showActionHints": {
           "type": "boolean",

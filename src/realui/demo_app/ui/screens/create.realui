@@ -1,7 +1,7 @@
 // Écran 2 : Création de facture avec formulaire complet et validation inline
 screen create {
   shell {
-    use "app_sidebar" is_dashboard="false" is_create="true" is_clients="false" is_settings="false"
+    use "app_sidebar" is_dashboard="false" is_create="true" is_clients="false" is_history="false" is_settings="false"
     column {
       header align="between" {
         row {
@@ -11,6 +11,7 @@ screen create {
         row {
           button "Voir le code" action="demo.open_code" arg="create" variant="secondary"
           button "Retour" navigate="dashboard" variant="secondary"
+          avatar "CL" name="Camille Laurent" size="sm" navigate="settings" apply="collapsed-only"
         }
       }
 
@@ -18,7 +19,7 @@ screen create {
         card apply="panel" {
           form id="invoice_form" action="demo.create_invoice" {
             input id="client" label="Client" placeholder="Ex: Atelier Nord" value="{form.client}" required=true error="{errors.client}"
-            input id="amount" type="number" label="Montant (€)" placeholder="Ex: 480" value="{form.amount}" required=true error="{errors.amount}"
+            input id="amount" type="number" label="Montant ({currency_symbol})" placeholder="Ex: 480" value="{form.amount}" required=true error="{errors.amount}"
             select id="status" label="Statut initial" value="{form.status}" error="{errors.status}" {
               option "En attente" value="pending"
               option "Payée" value="paid"

@@ -27,8 +27,10 @@ from realui.security import (
     SlidingWindowRateLimiter,
     build_security_headers,
     check_action_guards,
+    find_oversized_field,
     generate_csp_nonce,
     is_origin_allowed,
+    is_value_oversized,
     resolve_safe_path,
 )
 from realui.session import Session, SessionManager
@@ -106,6 +108,10 @@ def create_asgi_app(
     overrides = dict(theme_overrides or {})
     rate_limiter = SlidingWindowRateLimiter(
         max_events=security.rate_limit_max_events,
+        window_seconds=security.rate_limit_window_seconds,
+    )
+    ip_rate_limiter = SlidingWindowRateLimiter(
+        max_events=max(1, security.rate_limit_max_events * 4),
         window_seconds=security.rate_limit_window_seconds,
     )
 
@@ -541,6 +547,16 @@ def create_asgi_app(
             )
 
         running_tasks: set[asyncio.Task[None]] = set()
+        client_ip = websocket.client.host if websocket.client else ""
+
+        def _allow_ws_event() -> bool:
+            if not rate_limiter.allow(session.id):
+                log_warn(f"Rate limit WebSocket dépassé pour la session {session.id}.")
+                return False
+            if client_ip and not ip_rate_limiter.allow(client_ip):
+                log_warn(f"Rate limit WebSocket dépassé pour l'adresse {client_ip}.")
+                return False
+            return True
 
         try:
             while True:
@@ -564,16 +580,42 @@ def create_asgi_app(
                 if msg_type == "value_response":
                     req_id = msg.get("request_id")
                     if isinstance(req_id, str):
-                        session.resolve_request(req_id, msg.get("value"))
+                        val = msg.get("value")
+                        if is_value_oversized(val, security.max_field_bytes):
+                            log_warn(
+                                f"Valeur de champ trop volumineuse ignorée pour la session {session.id}."
+                            )
+                            await session.notify(
+                                "Saisie trop volumineuse (limite dépassée).",
+                                tone="error",
+                            )
+                            session.resolve_request(req_id, "")
+                        else:
+                            session.resolve_request(req_id, val)
 
                 elif msg_type == "input":
+                    if not _allow_ws_event():
+                        await session.notify(
+                            "Trop de requêtes, veuillez patienter.", tone="error"
+                        )
+                        continue
                     # Synchronise la valeur d'un contrôle (`select`, `checkbox`, `switch`, `input`)
                     target_id = msg.get("target")
+                    val = msg.get("value")
+                    if is_value_oversized(val, security.max_field_bytes):
+                        log_warn(
+                            f"Champ '{target_id}' trop volumineux pour la session {session.id}."
+                        )
+                        await session.notify(
+                            "Saisie trop volumineuse (limite dépassée).",
+                            tone="error",
+                        )
+                        continue
                     if isinstance(target_id, str) and target_id:
-                        session.set_input_value(target_id, msg.get("value"))
+                        session.set_input_value(target_id, val)
 
                 elif msg_type == "navigate":
-                    if not rate_limiter.allow(session.id):
+                    if not _allow_ws_event():
                         await session.notify(
                             "Trop de requêtes, veuillez patienter.", tone="error"
                         )
@@ -589,7 +631,7 @@ def create_asgi_app(
                     task.add_done_callback(running_tasks.discard)
 
                 elif msg_type == "event":
-                    if not rate_limiter.allow(session.id):
+                    if not _allow_ws_event():
                         await session.notify(
                             "Trop de requêtes, veuillez patienter.", tone="error"
                         )
@@ -600,8 +642,30 @@ def create_asgi_app(
                         arg = "true" if raw_arg else "false"
                     else:
                         arg = "" if raw_arg is None else str(raw_arg)
+                    if is_value_oversized(arg, security.max_field_bytes):
+                        log_warn(
+                            f"Argument d'action trop volumineux pour la session {session.id}."
+                        )
+                        await session.notify(
+                            "Saisie trop volumineuse (limite dépassée).",
+                            tone="error",
+                        )
+                        continue
                     raw_values = msg.get("values")
                     if isinstance(raw_values, dict):
+                        oversized_key = find_oversized_field(
+                            raw_values, security.max_field_bytes
+                        )
+                        if oversized_key is not None:
+                            log_warn(
+                                f"Champ '{oversized_key}' trop volumineux dans '{action_name}' "
+                                f"(session {session.id})."
+                            )
+                            await session.notify(
+                                "Saisie trop volumineuse (limite dépassée).",
+                                tone="error",
+                            )
+                            continue
                         session.apply_form_values(raw_values)
                     else:
                         session.clear_form_data()

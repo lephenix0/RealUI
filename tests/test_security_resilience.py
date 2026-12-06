@@ -9,8 +9,9 @@ from typing import Any
 from urllib.parse import quote
 
 from realui import RealUI, Router, SecurityConfig, Session
-from realui.compiler import compile_document
+from realui.compiler import compile_document, compile_screen_fragment
 from realui.design.presets import BASE_CSS
+from realui.parser import parse_source
 from realui.security import (
     SlidingWindowRateLimiter,
     build_security_headers,
@@ -539,10 +540,119 @@ class TestSecurityAndResilience(unittest.TestCase):
         self.assertEqual(js.count("rootEl.innerHTML"), 1)
         self.assertNotIn('innerHTML = ""', js)
 
-        # Vérifie le CSS du bandeau hors-ligne
+        # Vérifie le CSS du bandeau hors-ligne et du marqueur requis
         self.assertIn(".rui-offline-banner", BASE_CSS)
         self.assertIn(".rui-offline-dot", BASE_CSS)
         self.assertIn("@keyframes ruiPulse", BASE_CSS)
+        self.assertIn(".rui-required", BASE_CSS)
+
+    def test_required_asterisk_xss_and_ws_field_size_hardening(self) -> None:
+        """
+        Vérifie :
+          - l'étoile rouge `.rui-required` + `aria-required="true"` uniquement quand `required=true`,
+          - l'échappement XSS strict de `<script>alert(1)</script>`,
+          - le rejet propre (toast d'erreur sans fermeture WS) d'un champ dépassant `max_field_bytes`,
+          - le rate limiting sur rafale d'événements `input`.
+        """
+        source = (
+            'screen form_test {\n'
+            '  form id="f" action="submit_form" {\n'
+            '    input id="req_in" label="Nom" value="{xss}" required=true\n'
+            '    input id="opt_in" label="Optionnel" required=false\n'
+            '    textarea id="req_ta" label="Notes" required=true\n'
+            '    select id="req_sel" label="Statut" required=true {\n'
+            '      option "OK" value="ok"\n'
+            '    }\n'
+            '  }\n'
+            '}\n'
+        )
+        doc = parse_source(source, strict=True)
+        html_out, _ = compile_screen_fragment(
+            doc, "form_test", context={"xss": "<script>alert(1)</script>"}
+        )
+
+        # Exactement 3 astérisques rouges (pour req_in, req_ta, req_sel, pas opt_in)
+        self.assertEqual(
+            html_out.count('<span class="rui-required" aria-hidden="true">*</span>'), 3
+        )
+        self.assertEqual(html_out.count('aria-required="true"'), 3)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html_out)
+        self.assertNotIn("<script>", html_out)
+
+        # Durcissement WebSocket : champ unitaire > max_field_bytes + flood sur `input`
+        executed: list[str] = []
+
+        async def submit_form(session: Session) -> None:
+            executed.append(str(session.form_data.get("req_in", "")))
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ui_path = Path(tmpdir) / "app.realui"
+            ui_path.write_text(source, encoding="utf-8")
+
+            cfg = SecurityConfig(
+                max_ws_message_bytes=65_536,
+                max_field_bytes=64,
+                rate_limit_max_events=3,
+                rate_limit_window_seconds=10.0,
+            )
+            asgi = create_asgi_app(
+                ui_path,
+                actions={"submit_form": submit_form},
+                sessions=SessionManager(),
+                dev_mode=False,
+                security_config=cfg,
+            )
+
+            async def _run() -> tuple[list[dict[str, Any]], list[str]]:
+                async with _AsgiWebSocketClient(asgi) as ws:
+                    self.assertEqual((await ws.recv_event())["type"], "websocket.accept")
+                    ready = await ws.recv_json()
+                    self.assertEqual(ready["type"], "session_ready")
+
+                    # 1) Champ de formulaire surdimensionné -> toast erreur, session reste ouverte
+                    await ws.send_json(
+                        {
+                            "type": "event",
+                            "action": "submit_form",
+                            "arg": "",
+                            "values": {"req_in": "A" * 120},
+                        }
+                    )
+                    err1 = await ws.recv_json()
+
+                    # 2) Soumission valide juste après -> l'action passe normalement
+                    await ws.send_json(
+                        {
+                            "type": "event",
+                            "action": "submit_form",
+                            "arg": "",
+                            "values": {"req_in": "Valide"},
+                        }
+                    )
+
+                    # 3) Rafale d'événements `input` dépassant le quota (3) -> toast rate limit
+                    for i in range(4):
+                        await ws.send_json(
+                            {"type": "input", "target": "req_in", "value": f"v{i}"}
+                        )
+                    await asyncio.sleep(0.05)
+
+                    notices: list[dict[str, Any]] = [err1]
+                    while not ws._from_server.empty():
+                        notices.append(await ws.recv_json())
+                    return notices, executed
+
+            notices, actions_ran = asyncio.run(_run())
+            self.assertEqual(actions_ran, ["Valide"])
+            self.assertTrue(
+                any(
+                    "Saisie trop volumineuse" in str(m.get("message", ""))
+                    for m in notices
+                )
+            )
+            self.assertTrue(
+                any("Trop de requêtes" in str(m.get("message", "")) for m in notices)
+            )
 
 
 if __name__ == "__main__":

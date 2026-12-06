@@ -1,0 +1,56 @@
+// Écran 4 : Historique chronologique des événements de facturation
+screen history {
+  shell {
+    use "app_sidebar" is_dashboard="false" is_create="false" is_clients="false" is_history="true" is_settings="false"
+    column {
+      header align="between" {
+        row {
+          icon "clock" size=20
+          title "Historique des factures" size="lg" weight="bold"
+        }
+        row {
+          button "Voir le code" action="demo.open_code" arg="history" variant="secondary"
+          button "Réinitialiser" action="demo.reset_history" variant="ghost"
+          avatar "CL" name="Camille Laurent" size="sm" navigate="settings" apply="collapsed-only"
+        }
+      }
+
+      body layout="column" gap=4 padding="lg" {
+        card apply="panel" {
+          row align="between" {
+            row gap=2 {
+              button "Tous" action="demo.filter_history" arg="all" variant="secondary" size="sm"
+              button "Factures" action="demo.filter_history" arg="invoice" variant="secondary" size="sm"
+              button "Système" action="demo.filter_history" arg="system" variant="secondary" size="sm"
+            }
+            text "Filtre actif : {history_filter_label}" tone="muted" size="sm"
+          }
+
+          table id="history_table" striped=true hover=true compact="{pref_compact_tables}" {
+            columns {
+              col "Heure" width="sm"
+              col "Type" width="sm"
+              col "Référence" width="sm"
+              col "Détail"
+            }
+            @if empty(filtered_history) {
+              table_empty "Aucun événement enregistré pour ce filtre."
+            }
+            @for entry in filtered_history {
+              table_row {
+                cell "{entry.time}" tone="muted"
+                cell {
+                  badge "{entry.type_label}" variant="{entry.variant}"
+                }
+                cell "{entry.ref}" weight="medium"
+                cell "{entry.detail}"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  use "code_modal"
+}

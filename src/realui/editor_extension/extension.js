@@ -12,6 +12,7 @@ const BLOCK_KEYWORDS = new Set([
   "style",
   "shell",
   "sidebar",
+  "sidebar_footer",
   "table",
   "columns",
   "table_row",
@@ -33,6 +34,47 @@ const BLOCK_KEYWORDS = new Set([
 ]);
 
 /**
+ * Grands blocs structurants affichant un repère d'ouverture en mode `guided`.
+ * Les petits conteneurs (`row`, `column`, `card`, `header`, `body`) restent discrets.
+ */
+const OPENING_HINT_BLOCKS = new Set([
+  "screen",
+  "component",
+  "theme",
+  "shell",
+  "sidebar",
+  "form",
+  "modal",
+  "table",
+  "tabs",
+  "@for",
+]);
+
+/**
+ * Rôles métier bilingues affichés en mode `guided`.
+ */
+const BLOCK_ROLES = {
+  screen: { fr: "écran", en: "screen" },
+  component: { fr: "composant", en: "component" },
+  theme: { fr: "thème global", en: "global theme" },
+  shell: { fr: "mise en page", en: "layout" },
+  sidebar: { fr: "barre latérale", en: "sidebar" },
+  sidebar_footer: { fr: "pied latéral", en: "sidebar footer" },
+  form: { fr: "formulaire", en: "form" },
+  modal: { fr: "fenêtre", en: "modal" },
+  table: { fr: "tableau", en: "table" },
+  tabs: { fr: "onglets", en: "tabs" },
+  tab: { fr: "onglet", en: "tab" },
+  select: { fr: "liste", en: "select" },
+  style: { fr: "style", en: "style" },
+  "@for": { fr: "boucle", en: "loop" },
+  "@if": { fr: "condition", en: "condition" },
+  "@else": { fr: "sinon", en: "else" },
+};
+
+const HINT_MODES = ["guided", "minimal", "off"];
+
+/**
  * Type de décoration utilisé pour les annotations fantômes en fin de ligne.
  */
 let annotationDecorationType = null;
@@ -44,68 +86,65 @@ let annotationDecorationType = null;
 const pendingTimers = new Map();
 
 /**
- * Extrait un label lisible à partir de l'en-tête d'un bloc Real UI avant `{`.
+ * Extrait un mot-clé et un label lisible à partir de l'en-tête d'un bloc Real UI avant `{`.
  * @param {string} headerText
- * @returns {string}
+ * @returns {{ keyword: string, label: string }}
  */
-function extractBlockLabel(headerText) {
+function extractBlockInfo(headerText) {
   const cleaned = headerText.replace(/^\s*\}\s*/, "").trim();
   if (!cleaned) {
-    return "bloc";
+    return { keyword: "", label: "bloc" };
   }
 
-  // Correspondance sur les directives ou mots-clés de tête (ex: @if, @else, @for, screen, form...)
   const headMatch = /^(@[A-Za-z_][A-Za-z0-9_-]*|[A-Za-z_][A-Za-z0-9_-]*)\b(.*)$/.exec(cleaned);
   if (!headMatch) {
-    return "";
+    return { keyword: "", label: "" };
   }
 
   const keyword = headMatch[1];
   const rest = headMatch[2].trim();
 
-  // Cas particulier : "} @else if ... {" ou "@else {"
   if (keyword === "@else") {
     if (/^if\b/.test(rest)) {
-      return "@else if";
+      return { keyword: "@if", label: "@else if" };
     }
-    return "@else";
+    return { keyword: "@else", label: "@else" };
   }
 
   if (!BLOCK_KEYWORDS.has(keyword)) {
-    return keyword;
+    return { keyword, label: keyword };
   }
 
-  // screen "dashboard" / tab "Général" / component UserCard
+  // tab "Général" / screen "dashboard"
   const quotedName = /^"([^"]+)"/.exec(rest);
   if (quotedName) {
-    return `${keyword} "${quotedName[1]}"`;
+    return { keyword, label: `${keyword} "${quotedName[1]}"` };
   }
 
   // Sélecteur #id explicite ou attribut id="..."
   const hashId = /(?:^|\s)(#[A-Za-z_][A-Za-z0-9_-]*)/.exec(rest);
   if (hashId) {
-    return `${keyword} ${hashId[1]}`;
+    return { keyword, label: `${keyword} ${hashId[1]}` };
   }
 
   const attrId = /\bid\s*=\s*"([^"]+)"/.exec(rest);
   if (attrId) {
-    return `${keyword} #${attrId[1]}`;
+    return { keyword, label: `${keyword} #${attrId[1]}` };
   }
 
-  // screen dashboard / component MonComposant
-  if (keyword === "screen" || keyword === "component") {
+  // screen dashboard / component MonComposant / style carte
+  if (keyword === "screen" || keyword === "component" || keyword === "style") {
     const namedIdent = /^([A-Za-z_][A-Za-z0-9_-]*)/.exec(rest);
     if (namedIdent) {
-      return `${keyword} ${namedIdent[1]}`;
+      return { keyword, label: `${keyword} ${namedIdent[1]}` };
     }
   }
 
-  return keyword;
+  return { keyword, label: keyword };
 }
 
 /**
- * Supprime commentaires et chaînes pour analyser les attributs d'une ligne sans faux positifs,
- * tout en conservant l'extraction des valeurs des attributs attendus.
+ * Supprime commentaires et chaînes hors attributs pour analyser les appels d'une ligne.
  * @param {string} line
  * @returns {string}
  */
@@ -136,7 +175,7 @@ function stripCommentsFromLine(line) {
       continue;
     }
 
-    if ((ch === "/" && next === "/") || ch === "#") {
+    if ((ch === "/" && next === "/") || (ch === "#" && /^\s*$/.test(line.slice(0, i)))) {
       break;
     }
 
@@ -157,11 +196,13 @@ function stripCommentsFromLine(line) {
 }
 
 /**
- * Calcule les indices de navigation/action/composant présents sur une ligne.
+ * Calcule les indices localisés de navigation/action/composant présents sur une ligne.
  * @param {string} lineText
+ * @param {"fr" | "en"} lang
+ * @param {"guided" | "minimal"} mode
  * @returns {string[]}
  */
-function extractActionHints(lineText) {
+function extractActionHints(lineText, lang, mode) {
   const code = stripCommentsFromLine(lineText);
   if (!code.trim()) {
     return [];
@@ -172,19 +213,31 @@ function extractActionHints(lineText) {
   const navRegex = /\bnavigate\s*=\s*"([^"]+)"/g;
   let match;
   while ((match = navRegex.exec(code)) !== null) {
-    hints.push(`écran: ${match[1]}`);
+    if (mode === "guided") {
+      hints.push(lang === "fr" ? `ouvre l'écran : ${match[1]}` : `opens screen: ${match[1]}`);
+    } else {
+      hints.push(lang === "fr" ? `écran : ${match[1]}` : `screen: ${match[1]}`);
+    }
   }
 
   const actionRegex = /\b(?:close_action|action)\s*=\s*"([^"]+)"/g;
   while ((match = actionRegex.exec(code)) !== null) {
-    hints.push(`action: ${match[1]}`);
+    if (mode === "guided") {
+      hints.push(lang === "fr" ? `déclenche : ${match[1]}` : `triggers: ${match[1]}`);
+    } else {
+      hints.push(`action: ${match[1]}`);
+    }
   }
 
   const useMatch = /^\s*use\s+(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_.-]*))/.exec(code);
   if (useMatch) {
     const comp = useMatch[1] || useMatch[2];
     if (comp) {
-      hints.push(`composant: ${comp}`);
+      if (mode === "guided") {
+        hints.push(lang === "fr" ? `insère : ${comp}` : `uses component: ${comp}`);
+      } else {
+        hints.push(lang === "fr" ? `composant : ${comp}` : `component: ${comp}`);
+      }
     }
   }
 
@@ -192,14 +245,55 @@ function extractActionHints(lineText) {
 }
 
 /**
- * Effectue une analyse lexicale légère du document pour associer chaque `}` fermant
- * un bloc multi-lignes à son label d'ouverture, sans être trompé par les chaînes ou commentaires.
+ * Formate le texte d'ouverture (`↳`) pour les grands blocs en mode `guided`.
+ * @param {{ keyword: string, label: string }} info
+ * @param {"fr" | "en"} lang
+ * @returns {string}
+ */
+function formatOpeningLabel(info, lang) {
+  const prefix = lang === "fr" ? "début" : "start";
+  const roleMap = BLOCK_ROLES[info.keyword];
+  const role = roleMap ? roleMap[lang] : "";
+  if (role && info.keyword !== "screen" && info.keyword !== "component" && info.keyword !== "theme") {
+    return `// \u21b3 ${prefix} ${info.label} \u00b7 ${role}`;
+  }
+  return `// \u21b3 ${prefix} ${info.label}`;
+}
+
+/**
+ * Formate le texte de fermeture (`↩`) selon la langue et le mode (`guided` ou `minimal`).
+ * @param {{ keyword: string, label: string }} info
+ * @param {"fr" | "en"} lang
+ * @param {"guided" | "minimal"} mode
+ * @returns {string}
+ */
+function formatClosingLabel(info, lang, mode) {
+  if (mode === "minimal") {
+    return `// \u21a9 ${info.label}`;
+  }
+  const prefix = lang === "fr" ? "fin" : "end";
+  const roleMap = BLOCK_ROLES[info.keyword];
+  const role = roleMap ? roleMap[lang] : "";
+  if (role) {
+    return `// \u21a9 ${prefix} ${info.label} \u00b7 ${role}`;
+  }
+  return `// \u21a9 ${prefix} ${info.label}`;
+}
+
+/**
+ * Analyse le document `.realui` en ignorant chaînes et commentaires pour produire
+ * les annotations d'ouverture (`↳`), d'action (`→`) et de fermeture (`↩`).
  * @param {vscode.TextDocument} document
- * @param {{ showClosingLabels: boolean, showActionHints: boolean }} options
+ * @param {{ hintMode: string, lang: "fr" | "en", showClosingLabels: boolean, showActionHints: boolean }} options
  * @returns {vscode.DecorationOptions[]}
  */
 function computeDecorations(document, options) {
+  if (options.hintMode === "off") {
+    return [];
+  }
+
   const lineCount = document.lineCount;
+  const openingLabelsByLine = new Map();
   const closingLabelsByLine = new Map();
   const stack = [];
 
@@ -245,7 +339,6 @@ function computeDecorations(document, options) {
         continue;
       }
 
-      // Commentaires de fin de ligne `//` ou `#` (hors sélecteur `#id` précédé d'un mot-clé)
       if (ch === "/" && next === "/") {
         break;
       }
@@ -261,8 +354,15 @@ function computeDecorations(document, options) {
 
       if (ch === "{") {
         const openLine = headerBuffer.trim() ? headerStartLine : lineIdx;
-        const label = extractBlockLabel(headerBuffer);
-        stack.push({ openLine, label });
+        const info = extractBlockInfo(headerBuffer);
+        stack.push({ openLine, info, braceLine: lineIdx });
+        if (
+          options.hintMode === "guided" &&
+          OPENING_HINT_BLOCKS.has(info.keyword) &&
+          !openingLabelsByLine.has(lineIdx)
+        ) {
+          openingLabelsByLine.set(lineIdx, info);
+        }
         headerBuffer = "";
         headerStartLine = lineIdx;
         continue;
@@ -270,8 +370,8 @@ function computeDecorations(document, options) {
 
       if (ch === "}") {
         const entry = stack.pop();
-        if (entry && entry.label && entry.openLine < lineIdx) {
-          closingLabelsByLine.set(lineIdx, entry.label);
+        if (entry && entry.info.label && entry.openLine < lineIdx) {
+          closingLabelsByLine.set(lineIdx, entry.info);
         }
         headerBuffer = "";
         headerStartLine = lineIdx;
@@ -290,8 +390,6 @@ function computeDecorations(document, options) {
       headerBuffer += ch;
     }
 
-    // Une fin de ligne sans accolade ouvrante réinitialise un en-tête non-bloc
-    // uniquement si la ligne ne continue pas une déclaration de bloc multi-lignes.
     if (headerBuffer.trim() && !/[,(\[]\s*$/.test(headerBuffer.trim())) {
       const trimmed = headerBuffer.trim();
       const firstWord = /^(@[A-Za-z_][A-Za-z0-9_-]*|[A-Za-z_][A-Za-z0-9_-]*)/.exec(trimmed);
@@ -303,19 +401,24 @@ function computeDecorations(document, options) {
 
   /** @type {vscode.DecorationOptions[]} */
   const decorations = [];
+  const effectiveMode = options.hintMode === "minimal" ? "minimal" : "guided";
 
   for (let lineIdx = 0; lineIdx < lineCount; lineIdx++) {
     const line = document.lineAt(lineIdx);
-    const closingLabel = options.showClosingLabels ? closingLabelsByLine.get(lineIdx) : undefined;
+    const closingInfo = options.showClosingLabels ? closingLabelsByLine.get(lineIdx) : undefined;
+    const actionHints = options.showActionHints
+      ? extractActionHints(line.text, options.lang, effectiveMode)
+      : [];
+    const openingInfo =
+      effectiveMode === "guided" ? openingLabelsByLine.get(lineIdx) : undefined;
 
     let annotationText = "";
-    if (closingLabel) {
-      annotationText = `// ${closingLabel}`;
-    } else if (options.showActionHints) {
-      const hints = extractActionHints(line.text);
-      if (hints.length > 0) {
-        annotationText = `// \u2192 ${hints.join(" \u00b7 ")}`;
-      }
+    if (closingInfo) {
+      annotationText = formatClosingLabel(closingInfo, options.lang, effectiveMode);
+    } else if (actionHints.length > 0) {
+      annotationText = `// \u2192 ${actionHints.join(" \u00b7 ")}`;
+    } else if (openingInfo) {
+      annotationText = formatOpeningLabel(openingInfo, options.lang);
     }
 
     if (!annotationText) {
@@ -337,13 +440,27 @@ function computeDecorations(document, options) {
 }
 
 /**
- * Lit la configuration utilisateur pour Real UI.
+ * Résout la configuration utilisateur et la langue active (FR/EN automatique).
  * @param {vscode.TextDocument} document
- * @returns {{ showClosingLabels: boolean, showActionHints: boolean }}
+ * @returns {{ hintMode: string, lang: "fr" | "en", showClosingLabels: boolean, showActionHints: boolean }}
  */
 function getOptions(document) {
   const cfg = vscode.workspace.getConfiguration("realui", document.uri);
+  const rawLang = cfg.get("hintLanguage", "auto");
+  let lang = "en";
+  if (rawLang === "fr" || rawLang === "en") {
+    lang = rawLang;
+  } else {
+    const envLang = String(vscode.env.language || "").toLowerCase();
+    lang = envLang.startsWith("fr") ? "fr" : "en";
+  }
+
+  const rawMode = cfg.get("hintMode", "guided");
+  const hintMode = HINT_MODES.includes(rawMode) ? rawMode : "guided";
+
   return {
+    hintMode,
+    lang,
     showClosingLabels: cfg.get("showClosingLabels", true),
     showActionHints: cfg.get("showActionHints", true),
   };
@@ -365,7 +482,10 @@ function updateEditorDecorations(editor) {
   }
 
   const options = getOptions(doc);
-  if (!options.showClosingLabels && !options.showActionHints) {
+  if (
+    options.hintMode === "off" ||
+    (!options.showClosingLabels && !options.showActionHints && options.hintMode !== "guided")
+  ) {
     editor.setDecorations(annotationDecorationType, []);
     return;
   }
@@ -375,7 +495,7 @@ function updateEditorDecorations(editor) {
 }
 
 /**
- * Met à jour tous les éditeurs visibles affichant le document cible (ou tous si non précisé).
+ * Met à jour immédiatement tous les éditeurs visibles affichant le document cible.
  * @param {vscode.TextDocument | undefined} targetDoc
  */
 function updateVisibleEditors(targetDoc) {
@@ -387,7 +507,7 @@ function updateVisibleEditors(targetDoc) {
 }
 
 /**
- * Planifie une mise à jour avec anti-rebond (~80 ms) après modification du texte.
+ * Planifie une mise à jour rapide (~25 ms) lors de la saisie au clavier.
  * @param {vscode.TextDocument} document
  */
 function scheduleUpdate(document) {
@@ -404,9 +524,34 @@ function scheduleUpdate(document) {
   const timer = setTimeout(() => {
     pendingTimers.delete(key);
     updateVisibleEditors(document);
-  }, 80);
+  }, 25);
 
   pendingTimers.set(key, timer);
+}
+
+/**
+ * Bascule en 1 clic entre les modes `guided` -> `minimal` -> `off` -> `guided`.
+ */
+async function toggleHintModeCommand() {
+  const activeDoc = vscode.window.activeTextEditor ? vscode.window.activeTextEditor.document : undefined;
+  const cfg = vscode.workspace.getConfiguration("realui", activeDoc ? activeDoc.uri : undefined);
+  const current = cfg.get("hintMode", "guided");
+  const idx = HINT_MODES.indexOf(current);
+  const nextMode = HINT_MODES[(idx + 1) % HINT_MODES.length];
+
+  await cfg.update("hintMode", nextMode, vscode.ConfigurationTarget.Global);
+  updateVisibleEditors(undefined);
+
+  const envLang = String(vscode.env.language || "").toLowerCase();
+  const rawLang = cfg.get("hintLanguage", "auto");
+  const isFr = rawLang === "fr" || (rawLang === "auto" && envLang.startsWith("fr"));
+  const labelsFr = { guided: "Guidé", minimal: "Minimal", off: "Désactivé" };
+  const labelsEn = { guided: "Guided", minimal: "Minimal", off: "Off" };
+  const label = isFr ? labelsFr[nextMode] : labelsEn[nextMode];
+  vscode.window.setStatusBarMessage(
+    isFr ? `Real UI : mode indices « ${label} »` : `Real UI: hint mode "${label}"`,
+    2500
+  );
 }
 
 /**
@@ -424,6 +569,10 @@ function activate(context) {
 
   context.subscriptions.push(
     annotationDecorationType,
+    vscode.commands.registerCommand("realui.toggleHintMode", toggleHintModeCommand),
+    vscode.workspace.onDidOpenTextDocument((doc) => {
+      updateVisibleEditors(doc);
+    }),
     vscode.window.onDidChangeActiveTextEditor((editor) => {
       updateEditorDecorations(editor);
     }),
@@ -448,7 +597,7 @@ function activate(context) {
     })
   );
 
-  // Décoration initiale des éditeurs déjà ouverts à l'activation
+  // Décoration immédiate (0 ms) des éditeurs déjà ouverts à l'activation
   updateVisibleEditors(undefined);
 }
 

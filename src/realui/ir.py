@@ -436,6 +436,8 @@ def _evaluate_single_node(
     elif node.tag == "modal":
         props.setdefault("open", False)
         props.setdefault("size", "md")
+    elif node.tag == "avatar":
+        props.setdefault("size", "md")
 
     child_selected = (
         str(props["value"]) if node.tag == "select" and "value" in props else None
